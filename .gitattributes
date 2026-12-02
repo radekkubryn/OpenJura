@@ -1,0 +1,6 @@
+# Keep launcher line endings correct on every OS, whatever core.autocrlf says.
+* text=auto
+*.sh  text eol=lf
+*.py  text eol=lf
+*.bat text eol=crlf
+*.png binary

@@ -12,15 +12,134 @@ Lokalna aplikacja webowa do sterowania ekspresem **Jura E8 (ED), profil EF1120**
 - **Ustawienia**: twardość wody, auto-off, język, jednostki, tryb parzenia, moduł WiFi.
 - **Wszystkie funkcje API**: konsola z 53 komendami biblioteki, wygenerowana z jej rejestru.
 
+## Jak to wygląda
+
+Zrzuty pochodzą z wbudowanego symulatora (`--simulator`) z przykładowymi profilami.
+Na prawdziwym ekspresie panel wygląda tak samo. Różnią się tylko komunikaty i liczniki.
+
+### Profile domowników
+
+![Wybór profilu](docs/screenshots/01-profile.jpg)
+
+Panel zaczyna od pytania „Kto dziś pije kawę?”. Każdy domownik ma własny profil z emoji, kolorem
+i licznikiem zaparzeń. Wybrany profil przeglądarka zapamiętuje, więc na telefonie wybiera się go raz.
+
+![Moje kawy](docs/screenshots/02-moje-kawy.jpg)
+
+„Moje kawy” to zapisane napoje danej osoby. Na karcie widać ilustrację napoju, jego parametry
+(moc, ilość wody, temperatura, pianka) i notatkę. Kawę parzy się jednym przyciskiem „Parz”.
+
+### Edytor kawy
+
+![Edytor kawy](docs/screenshots/03-edytor.jpg)
+
+Na górze edytora wybiera się napój z menu ekspresu, a niżej ustawia jego parametry.
+Zakresy suwaków pochodzą z profilu ekspresu EF1120.
+Ilustracja po lewej zmienia się na żywo: kolejne warstwy kawy, mleka i pianki rosną razem z suwakami.
+Opcje oznaczone „Eksperymentalne” nie były jeszcze testowane na prawdziwym E8.
+
+### Parzenie
+
+![Potwierdzenie parzenia](docs/screenshots/04-potwierdzenie.jpg)
+
+Każde parzenie wymaga potwierdzenia. Okno pokazuje podsumowanie przepisu i adres ekspresu, do którego trafi polecenie.
+
+![Parzenie z postępem](docs/screenshots/05-parzenie.jpg)
+
+W trakcie parzenia panel pokazuje postęp z ramek `@TV:` ekspresu: procent i aktualny krok, np. „Nalewanie wody”.
+Ilustracja napełnia się razem z postępem. „Przerwij” wysyła `@TG:FF` i zatrzymuje parzenie.
+
+### Menu ekspresu
+
+![Menu ekspresu](docs/screenshots/06-menu.jpg)
+
+Menu zawiera wszystkie 12 napojów profilu EF1120. Każdy można zaparzyć z ustawieniami domyślnymi
+albo dostosować („Dostosuj”) i zapisać do swojego profilu.
+
+### Stan ekspresu
+
+![Stan ekspresu](docs/screenshots/07-machine.jpg)
+
+Ten widok pokazuje komunikaty ekspresu (np. „Brak ziaren”, „Wymagane czyszczenie”) i zużycie przed konserwacją:
+czyszczenie, filtr i odkamienianie. Niżej są liczniki i statystyki napojów. „Szybkie akcje” blokują panel
+ekspresu, przerywają bieżący krok, restartują moduł WiFi albo usypiają ekspres.
+
+### Konserwacja
+
+![Konserwacja](docs/screenshots/08-care.jpg)
+
+Stąd uruchamia się zdalnie czyszczenie, odkamienianie, wymianę filtra oraz płukanie i czyszczenie układu mleka.
+Proces, o który prosi ekspres, jest wyróżniony.
+Każdy proces wymaga potwierdzenia, bo trzeba przy nim podejść do ekspresu (tabletka, odkamieniacz, woda).
+
+### Ustawienia
+
+![Ustawienia](docs/screenshots/09-settings.jpg)
+
+Ustawienia ekspresu to twardość wody, auto-off, język, jednostki, tryb parzenia i moduł WiFi.
+Zapis każdej zmiany wymaga potwierdzenia. Tu jest też ponowne parowanie, np. po zmianie IP.
+
+### Wszystkie funkcje API
+
+![Wszystkie funkcje](docs/screenshots/10-advanced.jpg)
+
+Konsola zawiera wszystkie 53 komendy biblioteki `jura-connect`, z wyszukiwarką i opisami.
+Komendy tylko do odczytu działają od razu. Komendy, które coś zmieniają, są oznaczone ⚠️ i wymagają potwierdzenia.
+
+### Parowanie z panelu
+
+![Parowanie](docs/screenshots/11-parowanie.jpg)
+
+Bez parowania panel prowadzi przez nie krok po kroku. „Szukaj w sieci” znajduje ekspres sam,
+a potem wystarczy kliknąć „Paruj” i nacisnąć OK na ekspresie.
+
+### Telefon
+
+<img src="docs/screenshots/12-mobile.jpg" alt="Widok na telefonie" width="320">
+
+Układ dopasowuje się do ekranu telefonu, więc kawę można zaparzyć z kanapy.
+Wystarczy otworzyć adres z sekcji [Uruchomienie](#uruchomienie) w przeglądarce telefonu w tej samej sieci WiFi.
+
 ## Uruchomienie
 
+Wystarczy Python ≥ 3.11. Resztę launcher zrobi sam na **macOS, Linuksie i Windows**.
+
+**macOS / Linux**
+
 ```bash
-./run.sh                 # prawdziwy ekspres (poświadczenia „JuraE8” z jura-connect)
-./run.sh --simulator     # symulator: nic nie trafia do ekspresu, idealny do zabawy
+./run.sh                       # prawdziwy ekspres (poświadczenia „JuraE8” z jura-connect)
+./run.sh --simulator           # symulator: nic nie trafia do ekspresu, idealny do zabawy
 ./run.sh pair 192.168.68.113   # ponowne parowanie (trzeba nacisnąć OK na ekspresie)
 ```
 
-Pierwsze uruchomienie tworzy `.venv`, do czego potrzebny jest Python ≥ 3.11.
+**Windows** (CMD, PowerShell albo dwuklik na `run.bat`)
+
+```bat
+run.bat
+run.bat --simulator
+run.bat pair 192.168.68.113
+```
+
+Na każdym systemie można też uruchomić launcher bezpośrednio: `python run.py --simulator`.
+
+#### Co robi launcher (`run.py`)
+
+1. Rozpoznaje system (macOS, Linux, Windows) i architekturę, i wypisuje je na starcie.
+2. Szuka Pythona ≥ 3.11: najpierw tego, którym go uruchomiono, potem `py -3.14` … `py -3.11` na Windows,
+   `python3.14` … `python3.11` na Linuksie, a na macOS także w Homebrew (`/opt/homebrew`, `/usr/local`) i w instalatorze z python.org.
+3. Tworzy `.venv` z układem właściwym dla systemu (`.venv/bin` albo `.venv\Scripts`).
+   Jeśli `.venv` jest uszkodzone albo skopiowane z innego systemu, tworzy je od nowa.
+4. Instaluje paczki z `requirements.txt`. Przy zmianie tego pliku instaluje je ponownie (pamięta skrót pliku).
+5. Uruchamia serwer z UTF-8 na konsoli, więc polskie znaki i ☕ nie wywracają go na Windows.
+
+Launcher nie instaluje sam Pythona ani pakietów systemowych. Jeśli czegoś brakuje, podaje gotowe polecenie dla danego systemu:
+
+| System | Brak Pythona 3.11+ | Uwagi |
+|---|---|---|
+| macOS | `brew install python@3.13` | Systemowy `python3` (3.9) wystarczy do uruchomienia launchera, który sam znajdzie nowszego Pythona. |
+| Linux (Debian/Ubuntu) | `sudo apt install python3 python3-venv` | Bez `python3.X-venv` nie da się utworzyć `.venv`. Launcher wykrywa to i podaje dokładną nazwę pakietu. |
+| Linux (Fedora/Arch/openSUSE) | `dnf` / `pacman` / `zypper` | Menedżer pakietów rozpoznawany z `/etc/os-release`. |
+| Windows | `winget install -e --id Python.Python.3.13` | Albo instalator z python.org z opcją „py launcher”. `run.bat` omija atrapę `python` ze Sklepu Microsoft. |
 
 Serwer nasłuchuje na wszystkich interfejsach komputera. Po starcie wypisuje port i adresy, pod którymi panel jest dostępny:
 
@@ -39,7 +158,14 @@ Opcje:
 - `./run.sh --host 127.0.0.1` ogranicza dostęp do tego komputera.
 - `./run.sh --host 192.168.68.112` nasłuchuje tylko na jednym interfejsie.
 
-Przy pierwszym starcie macOS może zapytać, czy Python ma przyjmować połączenia przychodzące. Zgoda jest potrzebna, żeby panel otwierał się z telefonu.
+Na Windows te same opcje podaje się do `run.bat`, np. `run.bat --simulator --port 9000`.
+
+Przy pierwszym starcie system może zapytać o połączenia przychodzące. Zgoda jest potrzebna, żeby panel otwierał się z telefonu:
+
+- **macOS**: okno „Czy aplikacja Python ma przyjmować połączenia przychodzące?”. Kliknij „Zezwól”.
+- **Windows**: Zapora Windows Defender pyta o dostęp dla Pythona. Zaznacz **sieci prywatne** i kliknij „Zezwól”.
+  Sieć domowa musi mieć w Windows profil „Prywatna”, a nie „Publiczna”.
+- **Linux**: jeśli działa `ufw` albo `firewalld`, otwórz port, np. `sudo ufw allow 8765/tcp`.
 
 ### Pierwsze uruchomienie na innym komputerze
 
@@ -60,6 +186,9 @@ Opcje: `--port 8765`, `--machine JuraE8`, `--store <credentials.json>`, `--data 
 ## Architektura
 
 ```
+run.py               launcher: wykrywa system, tworzy .venv, instaluje paczki, startuje serwer
+run.sh / run.bat     nakładki uruchamiające run.py na macOS/Linux i Windows
+docs/screenshots/    zrzuty ekranu do README (symulator)
 web/                 SPA bez frameworka i bez CDN (działa offline)
   js/app.js          widoki, edytor, parzenie, konsola komend
   js/drinks.js       parametryczne ilustracje SVG 12 napojów EF1120
@@ -113,3 +242,9 @@ profile, edytor, zapis, parzenie (sukces, odrzucenie przepisu, anulowanie), kome
 z potwierdzeniem i widok mobilny 390 px.
 Parowanie z panelu przetestowano na symulatorze: start bez poświadczeń, sparowanie, anulowanie,
 restart z zapisanymi poświadczeniami. Układ sprawdzono pod kątem przepełnień przy 1440, 1180, 1000, 820, 390 i 360 px. Na prawdziwym ekspresie wykonano **wyłącznie odczyty**.
+
+Launcher (`run.py`) sprawdzono na macOS: start bez `.venv`, ponowna instalacja po zmianie `requirements.txt`,
+odbudowa uszkodzonego `.venv` i start ze starszego Pythona 3.9 (launcher sam znalazł 3.14).
+Serwer uruchomiono z konsolą w kodowaniu `cp1252`, takim jak na Windows. Wcześniej wywracał się na znaku ☕, teraz startuje poprawnie.
+Ścieżki dla Linuksa i Windows (`run.bat`, `.venv\Scripts`, `py -3.x`, adresy przez `getaddrinfo`) są napisane według dokumentacji,
+ale **nie były jeszcze uruchomione na tych systemach**.

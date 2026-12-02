@@ -49,6 +49,32 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 DATA = ROOT / "data"
 
+IS_WINDOWS = sys.platform == "win32"
+
+# Python on Windows fills ``mimetypes`` from the registry, where ``.js`` is
+# often ``text/plain`` — browsers then refuse to run the scripts and the panel
+# stays blank. Pin the types the SPA needs so every OS serves the same thing.
+for _ext, _type in {
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+    ".svg": "image/svg+xml",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+}.items():
+    mimetypes.add_type(_type, _ext)
+
+
+def _utf8_console() -> None:
+    """Windows consoles default to cp1252/cp852 and crash on ``☕`` or Polish text."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except (AttributeError, ValueError):
+            pass
+
 
 class App:
     def __init__(
@@ -391,7 +417,16 @@ def _own_names() -> set[str]:
 def _local_ipv4() -> list[tuple[str, str]]:
     """(interface, address) for every IPv4 this computer has, best effort."""
     found: list[tuple[str, str]] = []
-    for cmd in (["ifconfig"], ["/sbin/ifconfig"], ["ip", "-o", "-4", "addr", "show"]):
+    if IS_WINDOWS:  # no ifconfig/ip; the resolver knows every adapter's address
+        try:
+            infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+        except OSError:
+            infos = []
+        for info in infos:
+            addr = str(info[4][0])
+            if ("", addr) not in found:
+                found.append(("", addr))
+    for cmd in () if IS_WINDOWS else (["ifconfig"], ["/sbin/ifconfig"], ["ip", "-o", "-4", "addr", "show"]):
         try:
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout
         except (OSError, subprocess.SubprocessError):
@@ -499,6 +534,7 @@ def _simulator_gateway(machine_type: str) -> Gateway:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _utf8_console()
     parser = argparse.ArgumentParser(description="Jura — lokalny panel ekspresu")
     parser.add_argument("--machine", default="JuraE8", help="nazwa w credentials.json")
     parser.add_argument("--store", help="ścieżka do credentials.json jura-connect")
