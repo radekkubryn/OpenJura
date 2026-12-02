@@ -365,7 +365,7 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 
 /* ---------- responsive ---------- */
 @media (max-width: 960px) {
-  body { grid-template-columns: minmax(0, 1fr); }
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   main { min-width: 0; }
   .side { min-width: 0; }
   .side { position: sticky; z-index: 20; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: .7rem 1rem; gap: .6rem; }
@@ -374,6 +374,7 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
   nav a.on::before { display: none; }
   .side-foot { margin: 0 0 0 auto; display: flex; }
   .pair-side { width: auto; padding: .45rem .8rem; font-size: .8rem; }
+  body.no-profile #who { display: none; }
   .hero, .editor-body, .adv { grid-template-columns: minmax(0, 1fr); }
   .dash { grid-template-columns: minmax(0, 1fr); }
   .who { min-width: 0; max-width: 44vw; }
@@ -400,6 +401,9 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
   .toast { max-width: none; }
   .drink-card { grid-template-columns: 90px minmax(0, 1fr); }
   .pill span { display: none; }
+  body.no-profile .pill span { display: revert; }
+  /* the banner under the header offers pairing; the header keeps only the status */
+  .pair-side { display: none; }
   /* profile picker: small coffee beside the heading, every tile on one screen */
   .wide-only { display: none; }
   .narrow-only { display: revert; }
@@ -423,5 +427,6 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 #splash .logo svg { width: 76px; stroke-width: 2.4; }
 #splash strong { font-size: 1.6rem; letter-spacing: -.03em; animation: splash-in .7s .12s var(--ease) both; }
 #splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
+.no-splash #splash { display: none; }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; pointer-events: none; } }
 @keyframes splash-in { from { opacity: 0; transform: translateY(14px) scale(.92); } }

@@ -11,6 +11,14 @@
   <meta name="apple-mobile-web-app-title" content="Jura">
   <meta name="theme-color" content="#0e0907">
   <link rel="stylesheet" href="/css/styles.css">
+  <script>
+    // Start-up splash only on the first load in this browser tab: iOS reloads
+    // tabs it evicted from memory, and the animation should not come back then.
+    try {
+      if (sessionStorage.getItem("jura.splashSeen")) document.documentElement.classList.add("no-splash");
+      else sessionStorage.setItem("jura.splashSeen", "1");
+    } catch (e) { /* storage blocked: keep the splash */ }
+  </script>
 </head>
 <body>
   <div id="splash" aria-hidden="true">
@@ -25,7 +33,7 @@
     </a>
     <nav></nav>
     <div class="side-foot">
-      <button id="pair-side" class="btn primary pair-side hidden" data-act="pair-open">🔗 Sparuj ekspres</button>
+      <button id="pair-side" class="btn primary pair-side hidden" data-act="pair-open" aria-label="Sparuj ekspres">🔗 <span>Sparuj ekspres</span></button>
       <button id="who" class="who"></button>
       <div id="conn" class="pill idle"><i></i><span>…</span></div>
     </div>

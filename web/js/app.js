@@ -913,6 +913,8 @@ function renderProfileSwitch() {
   $("#who").innerHTML = p
     ? `<span class="avatar sm" style="--c:${esc(p.color)}"><span>${esc(p.emoji)}</span></span><span>${esc(p.name)}</span>`
     : `<span class="avatar sm"><span>👤</span></span><span>Wybierz profil</span>`;
+  // On a phone the header hides "Wybierz profil": the picker tiles do that job.
+  document.body.classList.toggle("no-profile", !p);
 }
 
 function render() {
@@ -946,9 +948,13 @@ async function pollGateway() {
 
 function renderMode() {
   const mode = $("#mode");
-  mode.textContent = S.meta.mode === "simulator" ? "SYMULATOR"
+  const full = S.meta.mode === "simulator" ? "SYMULATOR"
     : !S.meta.paired ? "NIESPAROWANY"
     : S.meta.device?.name ? `„${S.meta.device.name}”` : S.meta.address;
+  // Phones show the machine's IP under "Jura"; the name stays on wider screens.
+  const short = S.meta.mode === "simulator" || !S.meta.paired ? full : String(S.meta.address).split(":")[0];
+  mode.innerHTML = `<span class="wide-only">${esc(full)}</span><span class="narrow-only">${esc(short)}</span>`;
+  mode.title = S.meta.paired && S.meta.mode !== "simulator" ? `${full} · ${S.meta.address}` : full;
   mode.classList.toggle("sim", S.meta.mode === "simulator" || !S.meta.paired);
   $("#pair-side").classList.toggle("hidden", S.meta.paired || !S.meta.can_pair);
 }
@@ -969,6 +975,7 @@ const splashShown = performance.now();
 function hideSplash() {
   const el = document.getElementById("splash");
   if (!el) return;
+  if (document.documentElement.classList.contains("no-splash")) { el.remove(); return; }
   const wait = Math.max(0, SPLASH_MIN - (performance.now() - splashShown));
   setTimeout(() => { el.classList.add("done"); setTimeout(() => el.remove(), 600); }, wait);
 }
