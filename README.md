@@ -101,6 +101,10 @@ a potem wystarczy kliknąć „Paruj” i nacisnąć OK na ekspresie.
 
 Układ dopasowuje się do ekranu telefonu, więc kawę można zaparzyć z kanapy.
 Wystarczy otworzyć adres z sekcji [Uruchomienie](#uruchomienie) w przeglądarce telefonu w tej samej sieci WiFi.
+Panel można dodać do ekranu początkowego: w Safari albo Chrome na iPhonie „Udostępnij” → „Do ekranu początkowego”,
+w Chrome na Androidzie „Dodaj do ekranu głównego”. Skrót ma ikonę z filiżanką z logo, a przy otwarciu
+panel pokazuje krótką animację parującej filiżanki. Jeśli skrót był dodany wcześniej, usuń go i dodaj ponownie,
+bo telefon zapamiętuje starą ikonę.
 
 ## Uruchomienie
 
@@ -192,6 +196,7 @@ run.py               launcher: wykrywa system, tworzy .venv, instaluje paczki, s
 run.sh / run.bat     nakładki uruchamiające run.py na macOS/Linux i Windows
 docs/screenshots/    zrzuty ekranu do README (symulator)
 web/                 SPA bez frameworka i bez CDN (działa offline)
+  icons/             ikona panelu (icon.svg) i jej wersje PNG dla iPhone'a, Androida i przeglądarki
   js/app.js          widoki, edytor, parzenie, konsola komend
   js/drinks.js       parametryczne ilustracje SVG 12 napojów EF1120
   js/i18n.js         polskie nazwy alertów, stanów i ustawień

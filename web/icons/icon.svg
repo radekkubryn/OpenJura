@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Home-screen / favicon icon: the sidebar logo (web/index.html .logo) on a
+       full-bleed square. iOS and Android round the corners themselves. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff8a5b"/>
+      <stop offset="1" stop-color="#b4441c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".3" cy=".22" r=".75">
+      <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#5a1a05" flood-opacity=".45"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <!-- logo paths from the 40×40 viewBox, scaled ×20 and centred -->
+  <g transform="translate(82 152) scale(20)" filter="url(#shadow)"
+     stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 14h20v8a10 10 0 0 1-20 0z" fill="rgba(255,255,255,.18)"/>
+    <path d="M28 16h3a4 4 0 0 1 0 8h-3" fill="none"/>
+    <path d="M14 4c-2 3 2 4 0 7M20 4c-2 3 2 4 0 7" fill="none" opacity=".9"/>
+  </g>
+</svg>

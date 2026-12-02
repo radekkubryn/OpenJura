@@ -953,6 +953,17 @@ async function reloadMeta() {
   } catch (e) { toast(e.message, "error"); }
 }
 
+// Start-up splash: visible at least SPLASH_MIN ms so the steam animation reads,
+// at most until the first view is rendered (or the server turns out unreachable).
+const SPLASH_MIN = 900;
+const splashShown = performance.now();
+function hideSplash() {
+  const el = document.getElementById("splash");
+  if (!el) return;
+  const wait = Math.max(0, SPLASH_MIN - (performance.now() - splashShown));
+  setTimeout(() => { el.classList.add("done"); setTimeout(() => el.remove(), 600); }, wait);
+}
+
 async function boot() {
   $("nav").innerHTML = Object.entries(VIEWS)
     .map(([k, v]) => `<a href="#/${k}" data-view="${k}"><span class="ico">${v.icon}</span><span>${v.title}</span></a>`)
@@ -961,6 +972,7 @@ async function boot() {
     S.meta = await api("meta");
   } catch (e) {
     $("#view").innerHTML = `<div class="alert bad"><span class="dot"></span>Nie mogę połączyć się z serwerem: ${esc(e.message)}</div>`;
+    hideSplash();
     return;
   }
   S.products = Object.fromEntries(S.meta.products.products.map((p) => [p.name, p]));
@@ -970,6 +982,7 @@ async function boot() {
   await loadProfiles();
   window.addEventListener("hashchange", render);
   render();
+  hideSplash();
   // A brew started before a reload (or in another tab) keeps running on the
   // server; reattach so the progress view and the cancel button come back.
   try {

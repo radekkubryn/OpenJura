@@ -403,3 +403,12 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* start-up splash: the animated logo, shown until the panel has loaded */
+#splash { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; gap: 1.1rem; background: var(--bg); transition: opacity .45s var(--ease), visibility .45s; animation: splash-out .45s 6s forwards; }
+#splash .logo { width: 112px; height: 112px; border-radius: 30px; box-shadow: 0 24px 70px -14px var(--accent); animation: splash-in .7s var(--ease) both; }
+#splash .logo svg { width: 76px; stroke-width: 2.4; }
+#splash strong { font-size: 1.6rem; letter-spacing: -.03em; animation: splash-in .7s .12s var(--ease) both; }
+#splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
+@keyframes splash-out { to { opacity: 0; visibility: hidden; pointer-events: none; } }
+@keyframes splash-in { from { opacity: 0; transform: translateY(14px) scale(.92); } }
