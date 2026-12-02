@@ -569,17 +569,26 @@ const VIEWS = {
   advanced: { title: "Wszystkie funkcje", icon: "🧪", render: viewAdvanced },
 };
 
+// Polish plural of "kawa": 1 kawa, 2–4 kawy (but 12–14 kaw), 5+ kaw.
+function coffeesWord(n) {
+  if (n === 1) return "kawa";
+  const d = n % 10, t = n % 100;
+  return d >= 2 && d <= 4 && !(t >= 12 && t <= 14) ? "kawy" : "kaw";
+}
+
 function viewProfile(el) {
   if (!S.profiles.length || !profile()) {
     el.innerHTML = `<section class="hero">
         <div class="hero-text"><h1>Kto dziś pije kawę?</h1>
-        <p class="muted">Każdy domownik ma własny profil z ulubionymi napojami skonfigurowanymi pod siebie — moc, ilość, temperatura i pianka.</p></div>
+        <p class="muted wide-only">Każdy domownik ma własny profil z ulubionymi napojami skonfigurowanymi pod siebie — moc, ilość, temperatura i pianka.</p>
+        <p class="muted narrow-only">Wybierz swój profil.</p></div>
         <div class="hero-art">${drinkSVG("latte_macchiato", S.products.latte_macchiato)}</div>
       </section>
       <div class="profile-grid">
         ${S.profiles.map((p) => `<button class="profile-card" data-id="${p.id}" style="--c:${esc(p.color)}">
             <div class="avatar"><span>${esc(p.emoji)}</span></div><strong>${esc(p.name)}</strong>
-            <span class="muted small">${p.drinks.length} kaw · ${p.brews ?? 0} zaparzeń</span></button>`).join("")}
+            <span class="muted small wide-only">${p.drinks.length} ${coffeesWord(p.drinks.length)} · ${p.brews ?? 0} zaparzeń</span>
+            <span class="muted small narrow-only">${p.drinks.length} ${coffeesWord(p.drinks.length)}</span></button>`).join("")}
         <button class="profile-card add" data-act="new"><div class="avatar"><span>＋</span></div><strong>Nowy profil</strong></button>
       </div>`;
     $$(".profile-card[data-id]", el).forEach((b) => (b.onclick = () => { selectProfile(b.dataset.id); render(); }));

@@ -97,7 +97,10 @@ a potem wystarczy kliknąć „Paruj” i nacisnąć OK na ekspresie.
 
 ### Telefon
 
-<img src="docs/screenshots/12-mobile.jpg" alt="Widok na telefonie" width="320">
+<img src="docs/screenshots/13-mobile-profile.jpg" alt="Wybór profilu na telefonie" width="300"> <img src="docs/screenshots/12-mobile.jpg" alt="Moje kawy na telefonie" width="300">
+
+Na telefonie wybór profilu mieści się na jednym ekranie: mniejsza animowana kawa stoi obok nagłówka,
+a kafelki wszystkich domowników są widoczne bez przewijania.
 
 Układ dopasowuje się do ekranu telefonu, więc kawę można zaparzyć z kanapy.
 Wystarczy otworzyć adres z sekcji [Uruchomienie](#uruchomienie) w przeglądarce telefonu w tej samej sieci WiFi.
