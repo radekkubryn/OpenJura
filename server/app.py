@@ -43,6 +43,7 @@ from jura_connect import (
 )
 
 from .gateway import DEFAULT_PORT, BusyError, Gateway, Job, NotPairedError
+from .history import HistoryStore
 from .profiles import ProfileStore, ValidationError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,22 +85,90 @@ class App:
         profiles: ProfileStore,
         port: int,
         credentials: CredentialStore | None = None,
+        history: HistoryStore | None = None,
     ) -> None:
         self.gateway = gateway
         self.profiles = profiles
+        self.history = history
         self.port = port
         self.credentials = credentials
         self.host_names = _own_names()
         self.catalogue = gateway.catalogue()
         self.products = {p["name"]: p for p in self.catalogue["products"]["products"]}
         self.device: dict[str, Any] = {}
+        # Last machine status the panel saw, so every view can warn about
+        # "no beans" etc. without a machine round-trip of its own.
+        self.machine_status: dict[str, Any] = {"alerts": [], "at": None}
+        self._status_refreshing = False
         gateway.on_job_done(self._record_job)
 
     def _record_job(self, job: Job) -> None:
         if job.kind == "brew" and job.state == "done":
             self.profiles.record_brew(job.meta.get("profile_id"), job.meta.get("drink_id"))
+        if job.kind == "brew" and job.state in ("done", "cancelled", "error") and self.history:
+            self._record_history(job)
         if job.kind == "pair" and job.state == "done":
             threading.Thread(target=self.probe_device, daemon=True).start()
+
+    def _record_history(self, job: Job) -> None:
+        profile_id = job.meta.get("profile_id")
+        profile = self.profiles.get(profile_id) if profile_id else None
+        self.history.append(
+            {
+                "ts": job.finished_at or time.time(),
+                "state": job.state,
+                "product": job.product,
+                "title": job.meta.get("title") or job.title,
+                "profile_id": profile["id"] if profile else None,
+                "profile_name": profile["name"] if profile else None,
+                "profile_emoji": profile["emoji"] if profile else None,
+                "profile_color": profile["color"] if profile else None,
+                "drink_id": job.meta.get("drink_id"),
+            }
+        )
+
+    # -- machine alerts --------------------------------------------------------
+    STATUS_MAX_AGE = 120.0
+
+    def remember_status(self, status: dict[str, Any]) -> None:
+        self.machine_status = {
+            "alerts": list(status.get("active_alerts") or []),
+            "blocking": list(status.get("blocking_alerts") or []),
+            "blocked_products": list(status.get("blocked_products") or []),
+            "alert_processes": dict(status.get("alert_processes") or {}),
+            "at": time.time(),
+        }
+
+    def refresh_status_soon(self) -> None:
+        """Re-read the machine status in the background while the panel is open.
+
+        Only over a connection that is already open (after a brew, a read, …):
+        opening one can take ~10 s under the gateway lock, which would make a
+        brew started meanwhile fail as "busy", and it would keep the dongle
+        away from the J.O.E. app. The short timeout keeps the lock brief too.
+        """
+        gw = self.gateway
+        at = self.machine_status.get("at") or 0
+        if (
+            not gw.paired
+            or not gw.connected
+            or self._status_refreshing
+            or gw.active_job() is not None
+            or time.time() - at < self.STATUS_MAX_AGE
+        ):
+            return
+        self._status_refreshing = True
+
+        def work() -> None:
+            try:
+                self.remember_status(gw.run("status", timeout=3)["value"])
+            except Exception:
+                # Busy or offline: try again on a later poll, not in a tight loop.
+                self.machine_status["at"] = time.time() - self.STATUS_MAX_AGE / 2
+            finally:
+                self._status_refreshing = False
+
+        threading.Thread(target=work, daemon=True).start()
 
     def save_pairing(self, creds: dict[str, Any]) -> None:
         """Persist a fresh pairing the same way ``jura-connect pair`` does."""
@@ -191,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
-        if length > 64_000:
+        if length > 1_000_000:  # a profile backup is the largest body, a few KB
             raise ValidationError("Za duże żądanie")
         if not length:
             return {}
@@ -278,10 +347,20 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def gateway_status(self, _body: dict[str, Any]) -> None:
-        self._send(200, self.app.gateway.status())
+        self.app.refresh_status_soon()
+        machine = dict(self.app.machine_status)
+        # Age by the server's clock: a phone's clock may differ from this computer's.
+        machine["age"] = round(time.time() - machine["at"]) if machine.get("at") else None
+        self._send(200, {**self.app.gateway.status(), "machine": machine})
 
     def read(self, _body: dict[str, Any], name: str) -> None:
-        self._send(200, self.app.gateway.run(name, timeout=10))
+        result = self.app.gateway.run(name, timeout=10)
+        value = result.get("value")
+        if isinstance(value, dict):
+            status = value.get("status") if name == "info" else value if name == "status" else None
+            if isinstance(status, dict):
+                self.app.remember_status(status)
+        self._send(200, result)
 
     def command(self, body: dict[str, Any]) -> None:
         name = str(body.get("name") or "")
@@ -369,6 +448,30 @@ class Handler(BaseHTTPRequestHandler):
         self.app.profiles.delete_drink(pid, did)
         self._send(200, {"ok": True})
 
+    def drinks_order(self, body: dict[str, Any], pid: str) -> None:
+        ids = body.get("ids")
+        if not isinstance(ids, list):
+            raise ValidationError("Oczekiwano listy 'ids'")
+        self._send(200, self.app.profiles.reorder_drinks(pid, ids))
+
+    def profiles_export(self, _body: dict[str, Any]) -> None:
+        raw = json.dumps(self.app.profiles.export(), ensure_ascii=False, indent=2).encode("utf-8")
+        stamp = time.strftime("%Y-%m-%d")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="jura-profile-{stamp}.json"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def profiles_import(self, body: dict[str, Any]) -> None:
+        self._send(200, self.app.profiles.import_(body, self.app.products))
+
+    # -- API: history ----------------------------------------------------------
+    def history_list(self, _body: dict[str, Any]) -> None:
+        self._send(200, self.app.history.list() if self.app.history else [])
+
 
 _ID = r"([0-9a-f]{6,32})"
 ROUTES = [
@@ -383,6 +486,10 @@ ROUTES = [
     (rf"/api/jobs/{_ID}/cancel", "POST", Handler.cancel),
     (r"/api/profiles", "GET", Handler.profiles_list),
     (r"/api/profiles", "POST", Handler.profiles_create),
+    (r"/api/profiles/export", "GET", Handler.profiles_export),
+    (r"/api/profiles/import", "POST", Handler.profiles_import),
+    (rf"/api/profiles/{_ID}/order", "PUT", Handler.drinks_order),
+    (r"/api/history", "GET", Handler.history_list),
     (rf"/api/profiles/{_ID}", "PUT", Handler.profiles_update),
     (rf"/api/profiles/{_ID}", "DELETE", Handler.profiles_delete),
     (rf"/api/profiles/{_ID}/drinks", "POST", Handler.drinks_create),
@@ -551,19 +658,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--machine-type", default="EF1120", help="profil ekspresu (symulator i nowe parowanie)"
     )
-    parser.add_argument("--data", default=str(DATA), help="katalog na profile.json")
+    parser.add_argument("--data", default=str(DATA), help="katalog na profile.json i historię parzeń")
     args = parser.parse_args(argv)
 
     if args.simulator:
         gateway = _simulator_gateway(args.machine_type)
         data_file = Path(args.data) / "profiles.simulator.json"
+        history_file = Path(args.data) / "history.simulator.jsonl"
         credentials = None
     else:
         credentials = CredentialStore(args.store) if args.store else CredentialStore()
         gateway = Gateway.from_store(args.machine, credentials, args.machine_type)
         data_file = Path(args.data) / "profiles.json"
+        history_file = Path(args.data) / "history.jsonl"
 
-    app = App(gateway, ProfileStore(data_file), args.port, credentials)
+    app = App(gateway, ProfileStore(data_file), args.port, credentials, HistoryStore(history_file))
     app.probe_device()
     Handler.app = app
     try:

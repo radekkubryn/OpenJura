@@ -218,6 +218,10 @@ class Gateway:
         )
 
     @property
+    def connected(self) -> bool:
+        return self._client is not None
+
+    @property
     def paired(self) -> bool:
         return self.mode != "unpaired"
 

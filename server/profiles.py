@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -11,6 +12,9 @@ from pathlib import Path
 from typing import Any
 
 _COLORS = ["#ff8a5b", "#c084fc", "#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a3e635"]
+_ID_RE = re.compile(r"[0-9a-f]{6,32}")
+MAX_IMPORT_PROFILES = 50
+MAX_IMPORT_DRINKS = 100
 
 
 class ValidationError(ValueError):
@@ -84,6 +88,13 @@ class ProfileStore:
             self._write(data)
             return profile
 
+    def get(self, profile_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            try:
+                return self._find(self._read(), profile_id)
+            except KeyError:
+                return None
+
     def delete(self, profile_id: str) -> None:
         with self._lock:
             data = self._read()
@@ -151,6 +162,80 @@ class ProfileStore:
                 raise KeyError(drink_id)
             self._write(data)
 
+    def reorder_drinks(self, profile_id: str, ids: list[Any]) -> dict[str, Any]:
+        """Put the drinks in the given order; ids not listed keep their place at the end."""
+        with self._lock:
+            data = self._read()
+            profile = self._find(data, profile_id)
+            by_id = {d["id"]: d for d in profile["drinks"]}
+            wanted = [str(i) for i in ids if str(i) in by_id]
+            if len(set(wanted)) != len(wanted):
+                raise ValidationError("Powtórzone id kawy w kolejności")
+            rest = [d for d in profile["drinks"] if d["id"] not in set(wanted)]
+            profile["drinks"] = [by_id[i] for i in wanted] + rest
+            self._write(data)
+            return profile
+
+    # -- backup --------------------------------------------------------------
+    def export(self) -> dict[str, Any]:
+        with self._lock:
+            return {"format": "jura-profiles", "version": 1, "exported_at": time.time(),
+                    "profiles": self._read()["profiles"]}
+
+    def import_(self, body: dict[str, Any], products: dict[str, Any]) -> dict[str, int]:
+        """Validate a backup and either replace every profile or add them next to the existing ones."""
+        mode = body.get("mode")
+        if mode not in ("replace", "merge"):
+            raise ValidationError("Tryb importu: replace albo merge")
+        source = body.get("data")
+        incoming = source.get("profiles") if isinstance(source, dict) else None
+        if not isinstance(incoming, list) or not incoming:
+            raise ValidationError("Plik nie zawiera profili (oczekiwano pola 'profiles')")
+        if len(incoming) > MAX_IMPORT_PROFILES:
+            raise ValidationError(f"Za dużo profili (maks. {MAX_IMPORT_PROFILES})")
+        with self._lock:
+            data = self._read()
+            taken = set() if mode == "replace" else {p["id"] for p in data["profiles"]}
+            cleaned, drinks_total = [], 0
+
+            def new_id(old: Any) -> str:
+                # Keep ids on a full restore so deep links (#/brew/…) still work.
+                pid = str(old or "")
+                if mode == "merge" or not _ID_RE.fullmatch(pid) or pid in taken:
+                    pid = uuid.uuid4().hex[:10]
+                taken.add(pid)
+                return pid
+
+            for raw in incoming:
+                if not isinstance(raw, dict):
+                    raise ValidationError("Nieprawidłowy wpis profilu")
+                drinks = raw.get("drinks") or []
+                if not isinstance(drinks, list) or len(drinks) > MAX_IMPORT_DRINKS:
+                    raise ValidationError(f"Profil {raw.get('name')!r}: nieprawidłowa lista kaw")
+                profile = {
+                    "id": new_id(raw.get("id")),
+                    "name": _clean_str(raw.get("name"), "name", limit=32),
+                    "emoji": _clean_str(raw.get("emoji") or "☕", "emoji", limit=4),
+                    "color": _clean_str(raw.get("color") or _COLORS[0], "color", limit=16),
+                    "created_at": _number(raw.get("created_at")) or time.time(),
+                    "brews": _count(raw.get("brews")),
+                    "drinks": [],
+                }
+                for d in drinks:
+                    if not isinstance(d, dict):
+                        raise ValidationError("Nieprawidłowy wpis kawy")
+                    profile["drinks"].append({
+                        "id": new_id(d.get("id")),
+                        **self._drink_fields(d, products),
+                        "brews": _count(d.get("brews")),
+                        "last_brewed": _number(d.get("last_brewed")),
+                    })
+                drinks_total += len(profile["drinks"])
+                cleaned.append(profile)
+            data["profiles"] = cleaned if mode == "replace" else data["profiles"] + cleaned
+            self._write(data)
+        return {"profiles": len(cleaned), "drinks": drinks_total}
+
     def record_brew(self, profile_id: str | None, drink_id: str | None) -> None:
         if not profile_id:
             return
@@ -166,3 +251,11 @@ class ProfileStore:
                     drink["brews"] = drink.get("brews", 0) + 1
                     drink["last_brewed"] = time.time()
             self._write(data)
+
+
+def _count(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None

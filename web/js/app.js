@@ -51,10 +51,10 @@ function toast(msg, kind = "info") {
   setTimeout(() => el.remove(), 4800);
 }
 
-function modal(html, { wide = false, onClose } = {}) {
+function modal(html, { wide = false, sheet = false, onClose } = {}) {
   const wrap = document.createElement("div");
-  wrap.className = "modal-wrap";
-  wrap.innerHTML = `<div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">
+  wrap.className = `modal-wrap${sheet ? " sheet-wrap" : ""}`;
+  wrap.innerHTML = `<div class="modal ${wide ? "wide" : ""}${sheet ? " sheet" : ""}" role="dialog" aria-modal="true">
     <button class="icon-btn close" aria-label="Zamknij">✕</button>${html}</div>`;
   const close = () => {
     wrap.classList.add("out");
@@ -72,7 +72,7 @@ function modal(html, { wide = false, onClose } = {}) {
 }
 
 /** Explicit confirmation for anything with a physical effect on the machine. */
-function confirmAction({ title, text, danger, icon = "⚠️", cta = "Wykonaj", preview = "" }) {
+function confirmAction({ title, text, danger, icon = "⚠️", cta = "Wykonaj", preview = "", extra = "" }) {
   return new Promise((resolve) => {
     let done = false;
     const m = modal(
@@ -80,6 +80,7 @@ function confirmAction({ title, text, danger, icon = "⚠️", cta = "Wykonaj", 
         ${preview ? `<div class="confirm-preview">${preview}</div>` : `<div class="confirm-icon">${icon}</div>`}
         <h2>${esc(title)}</h2>
         ${text ? `<p class="muted">${text}</p>` : ""}
+        ${extra}
         ${danger ? `<div class="danger-box"><strong>Uwaga</strong><p>${esc(danger)}</p></div>` : ""}
         <label class="check"><input type="checkbox" id="ack"> <span>Rozumiem i potwierdzam</span></label>
         <div class="row end">
@@ -96,6 +97,33 @@ function confirmAction({ title, text, danger, icon = "⚠️", cta = "Wykonaj", 
   });
 }
 
+/** A list of actions in a dialog (a bottom sheet on a phone). */
+function actionSheet({ title, sub = "", items }) {
+  const shown = items.filter(Boolean);
+  const m = modal(
+    `<div class="action-sheet"><h2>${esc(title)}</h2>${sub ? `<p class="muted small">${sub}</p>` : ""}
+      <div class="sheet-list">${shown.map((it, i) => `<button type="button" class="sheet-item${it.danger ? " danger" : ""}" data-i="${i}">
+        <span class="ico" aria-hidden="true">${it.icon}</span><span>${esc(it.label)}</span></button>`).join("")}</div></div>`,
+    { sheet: true },
+  );
+  $$(".sheet-item", m).forEach((b) => (b.onclick = () => { m.close(); shown[b.dataset.i].run(); }));
+  setTimeout(() => $(".sheet-item", m)?.focus(), 50);
+  return m;
+}
+
+/** "dziś 8:12", "wczoraj 19:03", "3 dni temu", "12 lis". */
+function whenLabel(ts) {
+  const d = new Date(ts * 1000);
+  const now = new Date();
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  const hm = d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+  if (diff <= 0) return `dziś ${hm}`;
+  if (diff === 1) return `wczoraj ${hm}`;
+  if (diff < 7) return `${diff} dni temu`;
+  return d.toLocaleDateString("pl-PL", { day: "numeric", month: "short" });
+}
+
 // ---------------------------------------------------------------------------
 // state
 // ---------------------------------------------------------------------------
@@ -106,10 +134,33 @@ const S = {
   profileId: store.get("jura.profile", null),
   info: null,
   activeJob: null,
+  // Last machine status the server has seen: alerts for the badge and the brew dialog.
+  machine: { alerts: [], at: null },
 };
 
 const profile = () => S.profiles.find((p) => p.id === S.profileId) ?? null;
 const commandSpec = (name) => S.meta.commands.find((c) => c.name === name);
+
+const strengthDots = (v) => {
+  const n = Math.min(5, Math.ceil(Number(v) / 2));
+  return `${"●".repeat(n)}${"○".repeat(5 - n)}`;
+};
+
+/** One short line for small cards: "●●●●○ · 60 ml · 16 s". */
+function paramShort(productName, params = {}) {
+  const prod = S.products[productName];
+  if (!prod) return "";
+  return prod.params
+    .filter((p) => p.settable)
+    .map((p) => {
+      const v = params[p.kind] ?? p.default;
+      if (p.kind === "coffee_strength") return strengthDots(v);
+      if (p.kind === "temperature") return t.temp(v);
+      return p.unit ? `${v} ${p.unit}` : String(v);
+    })
+    .slice(0, 3)
+    .join(" · ");
+}
 
 function paramSummary(productName, params = {}, presel = []) {
   const prod = S.products[productName];
@@ -120,7 +171,7 @@ function paramSummary(productName, params = {}, presel = []) {
       const v = params[p.kind] ?? p.default;
       let label = v;
       if (p.kind === "temperature") label = t.temp(v);
-      if (p.kind === "coffee_strength") label = `${"●".repeat(Math.min(5, Math.ceil(Number(v) / 2)))}${"○".repeat(5 - Math.min(5, Math.ceil(Number(v) / 2)))}`;
+      if (p.kind === "coffee_strength") label = strengthDots(v);
       if (p.unit) label = `${v} ${p.unit}`;
       return `<span class="chip" title="${esc(t.param(p.kind))}">${esc(t.param(p.kind))}: ${esc(label)}</span>`;
     });
@@ -131,6 +182,21 @@ function paramSummary(productName, params = {}, presel = []) {
 // ---------------------------------------------------------------------------
 // brewing
 // ---------------------------------------------------------------------------
+const ALERT_SEVERE = (a) => ["bad", "warn"].includes(ALERT_LEVEL(a));
+
+/** Machine alerts worth reading before a brew, from the last status the server saw. */
+function brewWarnings(product) {
+  const m = S.machine;
+  if (!m?.at) return "";
+  const list = (m.alerts || []).filter(ALERT_SEVERE);
+  const blocked = (m.blocked_products || []).includes(product);
+  if (!list.length && !blocked) return "";
+  const age = m.age == null ? null : Math.round(m.age / 60);
+  return `<div class="warn-box"><strong>${blocked ? "Ekspres może odrzucić ten napój" : "Ekspres zgłasza"}</strong>
+    <ul>${list.map((a) => `<li class="${ALERT_LEVEL(a)}">${esc(t.alert(a))}</li>`).join("")}</ul>
+    <p>${age == null || age < 1 ? "Stan sprzed chwili." : `Stan sprzed ${age} min.`} Sprawdź ekspres, zanim zaparzysz.</p></div>`;
+}
+
 async function brew({ product, params = {}, preselections = [], title, profile_id, drink_id }) {
   if (S.activeJob) return toast("Ekspres już coś przygotowuje", "error");
   if (!S.meta.paired) return openPairDialog({ reason: "Żeby zaparzyć kawę, najpierw sparuj ten komputer z ekspresem." });
@@ -140,6 +206,7 @@ async function brew({ product, params = {}, preselections = [], title, profile_i
     text: `<div class="chips center">${paramSummary(product, params, preselections)}</div>
            <p class="muted small">Podstaw filiżankę pod wylewkę. Polecenie trafi do ekspresu ${esc(S.meta.mode === "simulator" ? "(SYMULATOR)" : S.meta.address)}.</p>`,
     preview: drinkSVG(product, prod, params, { preselections }),
+    extra: brewWarnings(product),
     cta: "☕ Parz teraz",
   });
   if (!ok) return;
@@ -351,7 +418,7 @@ function openEditor({ drink = null, productName = null } = {}) {
     params: state.params,
     preselections: state.preselections,
   });
-  $('[data-act="brew"]', m).onclick = () => { const d = payload(); m.close(); brew(d); };
+  $('[data-act="brew"]', m).onclick = () => { const d = payload(); m.close(); brew({ ...d, profile_id: prof?.id }); };
   form.onsubmit = async (e) => {
     e.preventDefault();
     try {
@@ -564,10 +631,14 @@ const VIEWS = {
   profile: { title: "Moje kawy", icon: "☕", render: viewProfile },
   menu: { title: "Menu", icon: "📋", render: viewMenu },
   machine: { title: "Ekspres", icon: "📊", render: viewMachine },
+  stats: { title: "Statystyki", icon: "📈", render: viewStats },
   care: { title: "Konserwacja", icon: "🧽", render: viewCare },
   settings: { title: "Ustawienia", icon: "⚙️", render: viewSettings },
   advanced: { title: "Wszystkie funkcje", icon: "🧪", render: viewAdvanced },
 };
+// Phones and tablets: these sit in the bottom bar, the rest behind "Więcej".
+const TABS = ["profile", "menu", "machine", "stats"];
+const MORE = ["care", "settings", "advanced"];
 
 // Polish plural of "kawa": 1 kawa, 2–4 kawy (but 12–14 kaw), 5+ kaw.
 function coffeesWord(n) {
@@ -575,6 +646,13 @@ function coffeesWord(n) {
   const d = n % 10, t = n % 100;
   return d >= 2 && d <= 4 && !(t >= 12 && t <= 14) ? "kawy" : "kaw";
 }
+
+const brewDrink = (p, d) =>
+  brew({ product: d.product, params: d.params, preselections: d.preselections, title: d.title, profile_id: p.id, drink_id: d.id });
+
+const drinkPayload = (d, title = d.title) => ({
+  title, note: d.note || "", product: d.product, params: d.params, preselections: d.preselections,
+});
 
 function viewProfile(el) {
   if (!S.profiles.length || !profile()) {
@@ -596,47 +674,253 @@ function viewProfile(el) {
     return;
   }
   const p = profile();
+  const last = p.drinks.filter((d) => d.last_brewed).sort((a, b) => b.last_brewed - a.last_brewed)[0];
   el.innerHTML = `<section class="profile-head" style="--c:${esc(p.color)}">
       <div class="avatar big"><span>${esc(p.emoji)}</span></div>
-      <div><h1>Cześć, ${esc(p.name)}!</h1>
-      <p class="muted">${p.drinks.length ? `Masz ${p.drinks.length} zapisanych kaw · zaparzono ${p.brews ?? 0}×` : "Dodaj swoją pierwszą kawę — dopasuj ją dokładnie pod siebie."}</p></div>
-      <div class="row end grow">
-        <button class="btn ghost" data-act="edit">✏️ Profil</button>
-        <button class="btn ghost" data-act="switch">👥 Zmień</button>
-        <button class="btn primary" data-act="add">＋ Nowa kawa</button>
+      <div class="ph-text"><h1>Cześć, ${esc(p.name)}!</h1>
+      <p class="muted">${p.drinks.length ? `${p.drinks.length} ${coffeesWord(p.drinks.length)} · zaparzono ${p.brews ?? 0}×` : "Dodaj swoją pierwszą kawę — dopasuj ją dokładnie pod siebie."}</p></div>
+      <div class="row end ph-actions">
+        <button class="btn ghost" data-act="edit" aria-label="Edytuj profil">✏️<span> Profil</span></button>
+        <button class="btn ghost" data-act="switch" aria-label="Zmień profil">👥<span> Zmień</span></button>
+        <button class="btn primary ph-add" data-act="add">＋ Nowa kawa</button>
       </div>
     </section>
+    ${last ? `<div class="again">
+      <div class="again-art">${drinkSVG(last.product, S.products[last.product], last.params, { preselections: last.preselections, animate: false })}</div>
+      <p><span class="muted small">Ostatnio · ${esc(whenLabel(last.last_brewed))}</span><strong>${esc(last.title)}</strong></p>
+      <button class="btn primary" data-act="again">☕ Powtórz</button></div>` : ""}
     <div class="drink-grid">
       ${p.drinks.map((d, i) => `<article class="drink-card" style="--i:${i}" data-id="${d.id}">
           <div class="drink-art">${drinkSVG(d.product, S.products[d.product], d.params, { preselections: d.preselections })}</div>
           <div class="drink-info">
-            <span class="kicker">${esc(drinkLabel(d.product))}</span>
+            <span class="kicker">${esc(drinkLabel(d.product))}${d.brews ? `<span class="count"> · ${d.brews}×</span>` : ""}</span>
             <h3>${esc(d.title)}</h3>
-            ${d.note ? `<p class="muted small">${esc(d.note)}</p>` : ""}
-            <div class="chips">${paramSummary(d.product, d.params, d.preselections)}</div>
-            <div class="row">
+            ${d.note ? `<p class="muted small note">${esc(d.note)}</p>` : ""}
+            <div class="chips wide-only">${paramSummary(d.product, d.params, d.preselections)}</div>
+            <p class="drink-sum narrow-only">${esc(paramShort(d.product, d.params))}</p>
+            <div class="drink-actions">
               <button class="btn primary brew-btn" data-act="brew">☕ Parz</button>
-              <button class="icon-btn" data-act="edit" title="Edytuj">✏️</button>
-              <button class="icon-btn" data-act="del" title="Usuń">🗑</button>
-              <span class="muted small grow right">${d.brews ? `${d.brews}×` : ""}</span>
+              <button class="icon-btn" data-act="more" aria-label="Więcej opcji: ${esc(d.title)}" title="Więcej opcji">⋯</button>
             </div>
           </div></article>`).join("")}
-      <button class="drink-card add" data-act="add"><span class="plus">＋</span><strong>Dodaj kawę</strong><span class="muted small">Wybierz napój i skonfiguruj</span></button>
+      <button class="drink-card add" data-act="add"><span class="plus">＋</span><strong>Dodaj kawę</strong><span class="muted small wide-only">Wybierz napój i skonfiguruj</span></button>
     </div>`;
   $$('[data-act="add"]', el).forEach((b) => (b.onclick = () => openEditor()));
   $('.profile-head [data-act="edit"]', el).onclick = () => openProfileDialog(p);
   $('[data-act="switch"]', el).onclick = () => { selectProfile(null); render(); };
+  $('[data-act="again"]', el)?.addEventListener("click", () => brewDrink(p, last));
   $$(".drink-card[data-id]", el).forEach((card) => {
     const d = p.drinks.find((x) => x.id === card.dataset.id);
-    $('[data-act="brew"]', card).onclick = () =>
-      brew({ product: d.product, params: d.params, preselections: d.preselections, title: d.title, profile_id: p.id, drink_id: d.id });
-    $('[data-act="edit"]', card).onclick = () => openEditor({ drink: d });
-    $('[data-act="del"]', card).onclick = async () => {
-      if (!confirm(`Usunąć „${d.title}”?`)) return;
-      await api(`profiles/${p.id}/drinks/${d.id}`, { method: "DELETE" });
-      await loadProfiles(); render();
+    $('[data-act="brew"]', card).onclick = () => brewDrink(p, d);
+    $('[data-act="more"]', card).onclick = () => drinkMenu(p, d);
+  });
+  enableDrinkDrag(el, p);
+}
+
+/** Edit, duplicate, copy, move, shortcut link and delete for one saved drink. */
+function drinkMenu(p, d) {
+  const idx = p.drinks.findIndex((x) => x.id === d.id);
+  const others = S.profiles.filter((x) => x.id !== p.id);
+  actionSheet({
+    title: d.title,
+    sub: esc(drinkLabel(d.product)),
+    items: [
+      { icon: "✏️", label: "Edytuj", run: () => openEditor({ drink: d }) },
+      { icon: "⧉", label: "Duplikuj", run: () => duplicateDrink(p, d) },
+      others.length && { icon: "👥", label: "Kopiuj do innego profilu", run: () => copyDrinkTo(p, d, others) },
+      idx > 0 && { icon: "↑", label: "Przesuń wcześniej", run: () => moveDrink(p, idx, idx - 1) },
+      idx < p.drinks.length - 1 && { icon: "↓", label: "Przesuń dalej", run: () => moveDrink(p, idx, idx + 1) },
+      { icon: "🔗", label: "Link do skrótu", run: () => openShortcut(p, d) },
+      { icon: "🗑", label: "Usuń", danger: true, run: () => deleteDrink(p, d) },
+    ],
+  });
+}
+
+async function duplicateDrink(p, d) {
+  try {
+    await api(`profiles/${p.id}/drinks`, { method: "POST", body: drinkPayload(d, `${d.title} (kopia)`.slice(0, 40)) });
+    toast(`Dodano kopię „${d.title}”`, "ok");
+    await loadProfiles(); render();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+function copyDrinkTo(p, d, others) {
+  actionSheet({
+    title: `Kopiuj „${d.title}” do…`,
+    items: others.map((o) => ({
+      icon: esc(o.emoji),
+      label: o.name,
+      run: async () => {
+        try {
+          await api(`profiles/${o.id}/drinks`, { method: "POST", body: drinkPayload(d) });
+          toast(`Skopiowano do profilu ${o.name}`, "ok");
+          await loadProfiles(); render();
+        } catch (e) { toast(e.message, "error"); }
+      },
+    })),
+  });
+}
+
+async function saveOrder(p, ids) {
+  try {
+    await api(`profiles/${p.id}/order`, { method: "PUT", body: { ids } });
+    await loadProfiles(); render();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+function moveDrink(p, from, to) {
+  const ids = p.drinks.map((x) => x.id);
+  ids.splice(to, 0, ids.splice(from, 1)[0]);
+  saveOrder(p, ids);
+}
+
+async function deleteDrink(p, d) {
+  if (!confirm(`Usunąć „${d.title}”?`)) return;
+  try {
+    await api(`profiles/${p.id}/drinks/${d.id}`, { method: "DELETE" });
+    await loadProfiles(); render();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+/** Drag a drink card onto another to reorder (mouse only; phones use the ⋯ menu). */
+function enableDrinkDrag(el, p) {
+  if (!matchMedia("(pointer: fine)").matches) return;
+  let dragged = null;
+  $$(".drink-card[data-id]", el).forEach((card) => {
+    card.draggable = true;
+    card.ondragstart = (e) => { dragged = card.dataset.id; card.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; };
+    card.ondragend = () => { dragged = null; $$(".drag-over, .dragging", el).forEach((x) => x.classList.remove("drag-over", "dragging")); };
+    card.ondragover = (e) => { if (dragged && dragged !== card.dataset.id) { e.preventDefault(); card.classList.add("drag-over"); } };
+    card.ondragleave = () => card.classList.remove("drag-over");
+    card.ondrop = (e) => {
+      e.preventDefault();
+      const ids = p.drinks.map((x) => x.id);
+      const from = ids.indexOf(dragged);
+      const to = ids.indexOf(card.dataset.id);
+      if (from < 0 || to < 0 || from === to) return;
+      moveDrink(p, from, to);
     };
   });
+}
+
+/** A link that opens the brew confirmation for one drink: iPhone Shortcuts, NFC tag. */
+function openShortcut(p, d) {
+  const url = `${location.origin}/#/brew/${p.id}/${d.id}`;
+  const m = modal(`<div class="shortcut">
+      <div class="confirm-icon" aria-hidden="true">🔗</div>
+      <h2>Link do „${esc(d.title)}”</h2>
+      <p class="muted">Otwiera panel od razu na potwierdzeniu tej kawy w profilu ${esc(p.emoji)} ${esc(p.name)}.
+        Bez potwierdzenia nic się nie zaparzy.</p>
+      <div class="row"><input class="search grow" readonly value="${esc(url)}" aria-label="Link do skrótu"><button class="btn primary" data-act="copy">Kopiuj</button></div>
+      <ul class="tips muted small">
+        <li><b>iPhone:</b> aplikacja Skróty → nowy skrót → „Otwórz adresy URL” z tym linkiem → „Dodaj do ekranu początkowego”.</li>
+        <li><b>Naklejka NFC:</b> zapisz link na naklejce (np. aplikacją NFC Tools) i przyklej ją przy ekspresie.</li>
+        <li>Link zawiera adres tego komputera. Jeśli zmieni się jego IP, utwórz link ponownie.</li>
+      </ul></div>`);
+  const input = $("input", m);
+  $('[data-act="copy"]', m).onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // http:// on a LAN address is not a secure context: no Clipboard API.
+      input.select();
+      document.execCommand("copy");
+    }
+    toast("Skopiowano link", "ok");
+  };
+}
+
+function viewStats(el) {
+  const range = store.get("jura.statsRange", "30");
+  el.innerHTML = `<section class="section-head row"><div><h1>Statystyki</h1>
+      <p class="muted">Kawy zaparzone z tego panelu: kto, co i kiedy. Liczniki samego ekspresu są w zakładce „Ekspres”.</p></div>
+      <div class="seg range" role="group" aria-label="Zakres">${[["7", "7 dni"], ["30", "30 dni"], ["all", "Wszystko"]]
+        .map(([k, l]) => `<button type="button" data-range="${k}" class="${k === range ? "on" : ""}" aria-pressed="${k === range}">${l}</button>`).join("")}</div></section>
+    <div class="stats"><div class="skeleton tall"></div></div>`;
+  $$("[data-range]", el).forEach((b) => (b.onclick = () => { store.set("jura.statsRange", b.dataset.range); viewStats(el); }));
+  api("history")
+    .then((entries) => { if (location.hash.startsWith("#/stats")) drawStats($(".stats", el), entries, range); })
+    .catch((e) => { $(".stats", el).innerHTML = `<div class="alert bad"><span class="dot"></span>${esc(e.message)}</div>`; });
+}
+
+function drawStats(box, entries, range) {
+  const now = Date.now() / 1000;
+  const done = entries.filter((e) => e.state === "done");
+  if (!done.length) {
+    box.innerHTML = `<article class="panel empty"><div class="confirm-icon" aria-hidden="true">📈</div>
+      <h3>Jeszcze nic tu nie ma</h3><p class="muted">Statystyki pojawią się po pierwszej kawie zaparzonej z panelu.</p>
+      <a class="btn primary" href="#/profile">☕ Do moich kaw</a></article>`;
+    return;
+  }
+  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+  const since = range === "all" ? 0 : now - Number(range) * 86400;
+  const inRange = done.filter((e) => e.ts >= since);
+  const failed = entries.filter((e) => e.ts >= since && e.state !== "done").length;
+  const count = (from) => done.filter((e) => e.ts >= from).length;
+  const kpis = [
+    [count(startOfDay.getTime() / 1000), "dziś"],
+    [count(now - 7 * 86400), "7 dni"],
+    [count(now - 30 * 86400), "30 dni"],
+    [done.length, "łącznie"],
+  ];
+
+  // Who drinks how much: current profile data when it still exists, else the snapshot.
+  const people = new Map();
+  inRange.forEach((e) => {
+    const key = e.profile_id || "guest";
+    const cur = S.profiles.find((x) => x.id === e.profile_id);
+    const row = people.get(key) || {
+      name: cur?.name ?? e.profile_name ?? "Bez profilu",
+      emoji: cur?.emoji ?? e.profile_emoji ?? "👤",
+      color: cur?.color ?? e.profile_color ?? "#7c6a5e",
+      n: 0,
+    };
+    row.n += 1;
+    people.set(key, row);
+  });
+  const peopleRows = [...people.values()].sort((a, b) => b.n - a.n);
+
+  const drinks = new Map();
+  inRange.forEach((e) => {
+    const key = `${e.title}|${e.product}`;
+    const row = drinks.get(key) || { title: e.title, product: e.product, n: 0, who: new Set() };
+    row.n += 1;
+    row.who.add(S.profiles.find((x) => x.id === e.profile_id)?.emoji ?? e.profile_emoji ?? "👤");
+    drinks.set(key, row);
+  });
+  const topDrinks = [...drinks.values()].sort((a, b) => b.n - a.n).slice(0, 6);
+
+  const hours = Array(24).fill(0);
+  inRange.forEach((e) => { hours[new Date(e.ts * 1000).getHours()] += 1; });
+  const maxHour = Math.max(1, ...hours);
+  const peak = hours.indexOf(Math.max(...hours));
+
+  const bars = (rows, label) => {
+    const max = Math.max(1, ...rows.map((r) => r.n));
+    return rows.map((r, i) => `<div class="bar" style="--w:${(r.n / max) * 100}%;--i:${i}">${label(r)}<div><i></i></div><b>${r.n}</b></div>`).join("");
+  };
+  const STATE_ICON = { done: "✅", cancelled: "⏹", error: "⚠️" };
+  const recent = entries.slice(-12).reverse();
+
+  box.innerHTML = `<div class="kpis">${kpis.map(([n, l], i) => `<div class="kpi" style="--i:${i}"><strong>${n}</strong><span>${l}</span></div>`).join("")}</div>
+    <div class="dash">
+      <article class="panel"><h3>Kto ile pije</h3><div class="bars people">${inRange.length
+        ? bars(peopleRows, (r) => `<span class="who-cell"><span class="avatar xs" style="--c:${esc(r.color)}"><span>${esc(r.emoji)}</span></span>${esc(r.name)}</span>`)
+        : `<p class="muted small">Brak kaw w tym okresie.</p>`}</div></article>
+      <article class="panel span2"><h3>Ulubione kawy</h3><div class="bars">${inRange.length
+        ? bars(topDrinks, (r) => `<span title="${esc(drinkLabel(r.product))}">${esc(r.title)} <span class="muted">${[...r.who].map(esc).join("")}</span></span>`)
+        : `<p class="muted small">Brak kaw w tym okresie.</p>`}</div></article>
+      <article class="panel span2"><h3>Godziny parzenia</h3>
+        <p class="muted small">${inRange.length ? `Najwięcej kaw około ${peak}:00.` : "Brak kaw w tym okresie."}${failed ? ` Przerwane lub nieudane: ${failed}.` : ""}</p>
+        <div class="hours" role="img" aria-label="Liczba kaw w każdej godzinie doby">${hours.map((n, h) => `<i style="--h:${(n / maxHour) * 100}%" class="${n ? "" : "zero"}" title="${h}:00 · ${n} ${coffeesWord(n)}"></i>`).join("")}</div>
+        <div class="hours-axis" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></article>
+      <article class="panel"><h3>Ostatnie parzenia</h3><ul class="recent">${recent.map((e) => {
+        const cur = S.profiles.find((x) => x.id === e.profile_id);
+        return `<li><span class="avatar xs" style="--c:${esc(cur?.color ?? e.profile_color ?? "#7c6a5e")}"><span>${esc(cur?.emoji ?? e.profile_emoji ?? "👤")}</span></span>
+          <span class="grow"><strong>${esc(e.title)}</strong><span class="muted small">${esc(whenLabel(e.ts))}</span></span>
+          <span title="${{ done: "Gotowe", cancelled: "Przerwane", error: "Błąd" }[e.state] ?? esc(e.state)}">${STATE_ICON[e.state] ?? "•"}</span></li>`;
+      }).join("")}</ul></article>
+    </div>`;
 }
 
 function viewMenu(el) {
@@ -654,7 +938,7 @@ function viewMenu(el) {
         </div></article>`;
     }).join("")}</div>`;
   $$(".menu-card", el).forEach((c) => {
-    $('[data-act="brew"]', c).onclick = () => brew({ product: c.dataset.p });
+    $('[data-act="brew"]', c).onclick = () => brew({ product: c.dataset.p, profile_id: S.profileId || undefined });
     $('[data-act="custom"]', c).onclick = () => openEditor({ productName: c.dataset.p });
   });
 }
@@ -676,15 +960,18 @@ async function viewMachine(el) {
       <p class="muted">${esc(d.name ? `„${d.name}” · ` : "")}${esc(S.meta.address)} · ${esc(S.meta.machine_type)}${d.fw ? ` · ${esc(d.fw)}` : ""}</p></div>
       <div class="row end grow"><button class="btn ghost" data-act="refresh">↻ Odśwież</button></div></section>
     <div class="dash">
-      <article class="panel span2"><h3>Komunikaty</h3><div class="alerts"><div class="skeleton"></div></div></article>
+      <article class="panel span3"><h3>Komunikaty</h3><div class="alerts"><div class="skeleton"></div></div></article>
+      <article class="panel span2"><h3>Konserwacja — zużycie</h3><div class="gauges"><div class="skeleton"></div></div></article>
       <article class="panel"><h3>Szybkie akcje</h3><div class="quick">
-        <button class="btn ghost" data-cmd="lock">🔒 Zablokuj panel</button>
-        <button class="btn ghost" data-cmd="unlock">🔓 Odblokuj panel</button>
+        <p class="muted small quick-label">Panel ekspresu</p>
+        <div class="quick-pair" role="group" aria-label="Panel ekspresu">
+          <button class="btn ghost" data-cmd="lock">🔒 Zablokuj</button>
+          <button class="btn ghost" data-cmd="unlock">🔓 Odblokuj</button>
+        </div>
         <button class="btn ghost" data-cmd="cancel">⏹ Przerwij bieżący krok</button>
         <button class="btn ghost" data-cmd="restart">🔄 Restart modułu WiFi</button>
         <button class="btn ghost" data-cmd="power-off">⏻ Tryb czuwania</button>
       </div></article>
-      <article class="panel span3"><h3>Konserwacja — zużycie</h3><div class="gauges"><div class="skeleton"></div></div></article>
       <article class="panel span2"><h3>Statystyki napojów</h3><div class="bars"><div class="skeleton"></div></div></article>
       <article class="panel"><h3>Liczniki serwisowe</h3><div class="counters"><div class="skeleton"></div></div></article>
       <article class="panel span3"><h3>Urządzenie</h3><dl class="kv">
@@ -699,6 +986,7 @@ async function viewMachine(el) {
     const info = (await api("read/info")).value;
     S.info = info;
     const st = info.status;
+    rememberStatus(st);
     $(".alerts", el).innerHTML = st.active_alerts.length
       ? st.active_alerts.map((a) => `<div class="alert ${ALERT_LEVEL(a)}"><span class="dot"></span>${esc(t.alert(a))}
           ${st.alert_processes?.[a] ? `<button class="btn tiny" data-proc="${esc(st.alert_processes[a])}">Uruchom ${esc(t.process(st.alert_processes[a])[0].toLowerCase())}</button>` : ""}</div>`).join("")
@@ -740,9 +1028,9 @@ function unpairedView(el, title, text) {
 
 function viewCare(el) {
   if (!S.meta.paired) return unpairedView(el, "Konserwacja", "Procesy konserwacji uruchomisz po sparowaniu z ekspresem.");
-  if (!S.info) api("read/info").then((r) => { S.info = r.value; if (location.hash.startsWith("#/care")) viewCare(el); }).catch(() => {});
+  if (!S.info) api("read/info").then((r) => { S.info = r.value; rememberStatus(r.value.status); if (location.hash.startsWith("#/care")) viewCare(el); }).catch(() => {});
   el.innerHTML = `<section class="section-head"><h1>Konserwacja</h1>
-    <p class="muted">Procesy uruchamiane zdalnie. Każdy wymaga potwierdzenia i Twojej obecności przy ekspresie (tabletki, odkamieniacz, pojemnik na wodę).</p></section>
+    <p class="muted">Procesy uruchamiane zdalnie. Każdy wymaga potwierdzenia i Twojej obecności przy ekspresie (tabletki, odkamieniacz, pojemnik na wodę). Po starcie panel prowadzi krok po kroku.</p></section>
     <div class="care-grid">${S.meta.processes.map((p, i) => {
       const [name, desc, icon] = t.process(p);
       const alerting = S.info?.status?.alert_processes && Object.values(S.info.status.alert_processes).includes(p);
@@ -751,30 +1039,186 @@ function viewCare(el) {
         ${alerting ? `<span class="badge warn">Ekspres o to prosi</span>` : ""}
         <button class="btn primary" data-act="start">Uruchom</button></article>`;
     }).join("")}</div>
-    <article class="panel"><h3>Sterowanie trwającym procesem <span class="badge exp">eksperymentalne</span></h3>
-      <p class="muted small">Interaktywne kroki procesu zostały odtworzone z aplikacji J.O.E. i przetestowane tylko na symulatorze. Na ekranie ekspresu zobaczysz, czego oczekuje.</p>
-      <div class="actions">
-        <button class="btn ghost" data-cmd="process-watch" data-args="30">👀 Podgląd stanu (30 s)</button>
-        <button class="btn ghost" data-cmd="process-accept">✅ Potwierdź krok</button>
-        <button class="btn ghost" data-cmd="process-next">⏭ Następny krok</button>
-        <button class="btn ghost" data-cmd="skip-quality-step">⏩ Pomiń krok quality assistant</button>
-        <button class="btn ghost" data-cmd="cancel">⏹ Przerwij</button>
-      </div><pre class="console hidden"></pre></article>`;
+    <article class="panel pair-cta"><div class="pair-icon" aria-hidden="true">👀</div>
+      <div class="grow"><h3>Proces już trwa? <span class="badge exp">eksperymentalne</span></h3>
+      <p class="muted small">Jeśli proces uruchomiono na ekspresie albo zamknięto okno kreatora, panel może go dalej śledzić i potwierdzać kroki.</p></div>
+      <button class="btn ghost" data-act="watch">👀 Śledź trwający proces</button></article>`;
   $$(".care-card", el).forEach((c) => {
-    $('[data-act="start"]', c).onclick = () => runCommand(PROCESS_COMMAND[c.dataset.p] || `process-start`, PROCESS_COMMAND[c.dataset.p] ? [] : [c.dataset.p]);
+    $('[data-act="start"]', c).onclick = async () => {
+      const p = c.dataset.p;
+      const res = await runCommand(PROCESS_COMMAND[p] || "process-start", PROCESS_COMMAND[p] ? [] : [p]);
+      if (res) processWizard(p);
+    };
   });
-  $$("[data-cmd]", el).forEach((b) => (b.onclick = async () => {
-    const args = b.dataset.args ? [b.dataset.args] : [];
-    const out = $(".console", el);
-    out.classList.remove("hidden");
-    out.textContent = `> ${b.dataset.cmd} ${args.join(" ")}\n…`;
-    const res = await runCommand(b.dataset.cmd, args, { quiet: true, timeout: args[0] ? Number(args[0]) + 8 : 12 });
-    out.textContent = `> ${b.dataset.cmd} ${args.join(" ")}\n${res ? res.text : "(anulowano lub błąd)"}`;
-  }));
+  $('[data-act="watch"]', el).onclick = () => processWizard(null);
+}
+
+/**
+ * Step-by-step maintenance: follows the machine's process states (process-watch)
+ * and offers "done" when the machine waits for the user. Experimental: the
+ * interactive steps were reverse-engineered and tested on the simulator only.
+ */
+function processWizard(proc) {
+  const [name, , icon] = proc ? t.process(proc) : ["Trwający proces", "", "⚙️"];
+  let open = true;
+  let last = null;
+  let steps = 0;
+  const m = modal(`<div class="wizard">
+      <div class="care-icon wiz-icon" aria-hidden="true">${icon}</div>
+      <h2>${esc(name)} <span class="badge exp">eksperymentalne</span></h2>
+      <p class="wiz-step" aria-live="polite">Czekam na stan ekspresu…</p>
+      <div class="wiz-bar"><i></i></div>
+      <p class="muted small wiz-hint">Ten sam krok pokazuje wyświetlacz ekspresu. Zamknięcie okna nie przerywa procesu.</p>
+      <div class="brew-log wiz-log"></div>
+      <div class="row center wrap wiz-actions">
+        <button class="btn primary hidden" data-act="accept">✅ Zrobione, dalej</button>
+        <button class="btn ghost" data-act="next">⏭ Następny krok</button>
+        <button class="btn danger ghost" data-act="cancel">⏹ Przerwij</button>
+      </div>
+      <button class="btn tiny ghost wiz-skip" data-act="skip">⏩ Pomiń krok quality assistant</button>
+    </div>`, { onClose: () => { open = false; } });
+
+  const send = async (cmd) => {
+    try {
+      return await api("command", { method: "POST", body: { name: cmd, args: [], confirm: true, timeout: 12 } });
+    } catch (e) { toast(e.message, "error"); return null; }
+  };
+  const finish = (text, ok) => {
+    open = false;
+    $(".wiz-step", m).textContent = text;
+    $(".wiz-bar i", m).style.width = ok ? "100%" : $(".wiz-bar i", m).style.width;
+    m.querySelector(".wizard").classList.add(ok ? "done" : "stopped");
+    $(".wiz-actions", m).innerHTML = `<button class="btn primary" data-act="close">Zamknij</button>`;
+    $(".wiz-skip", m).remove();
+    $('[data-act="close"]', m).onclick = () => m.close();
+    S.info = null;
+    if (ok) toast(`${name}: zakończono`, "ok");
+  };
+  $('[data-act="accept"]', m).onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    if (await send("process-accept")) btn.classList.add("hidden");
+    btn.disabled = false;
+  };
+  // Skipping a step the machine asks for (tablet, tray, …) deserves a second look.
+  const confirmSkip = async (cmd, title) => {
+    const ok = await confirmAction({
+      title,
+      danger: "Ekspres pominie krok, o który prosi (np. tabletkę albo opróżnienie tacki). Rób to tylko, jeśli krok jest już wykonany.",
+      icon: "⏭", cta: "Pomiń krok",
+    });
+    if (ok) send(cmd);
+  };
+  $('[data-act="next"]', m).onclick = () => confirmSkip("process-next", "Przejść do następnego kroku?");
+  $('[data-act="skip"]', m).onclick = () => confirmSkip("skip-quality-step", "Pominąć krok quality assistant?");
+  $('[data-act="cancel"]', m).onclick = async () => { if (await send("cancel")) finish("Przerwano proces.", false); };
+
+  const show = () => {
+    if (!last) return;
+    $(".wiz-step", m).textContent = t.step(last);
+    // Most steps carry no percentage: advance by the number of steps seen instead.
+    const pct = last.percent != null ? last.percent : Math.min(90, steps * 14);
+    $(".wiz-bar i", m).style.width = `${Math.max(3, Math.min(100, pct))}%`;
+    $('[data-act="accept"]', m).classList.toggle("hidden", !last.needs_confirmation);
+  };
+
+  // Nothing running: stop watching after ~25 s instead of holding the machine.
+  const IDLE_WINDOWS = 5;
+  const watch = async () => {
+    let idle = 0;
+    while (open) {
+      let res;
+      try {
+        res = await api("command", { method: "POST", body: { name: "process-watch", args: ["5"], timeout: 12 } });
+      } catch (e) {
+        if (!open) break;
+        $(".wiz-step", m).textContent = e.message;
+        await sleep(2500);
+        continue;
+      }
+      if (!open) break;
+      const v = res.value || {};
+      if (!last && !(v.steps || []).length && ++idle >= IDLE_WINDOWS) {
+        $(".wiz-step", m).textContent = "Brak trwającego procesu";
+        const again = document.createElement("button");
+        again.className = "btn primary";
+        again.textContent = "↻ Sprawdź ponownie";
+        again.onclick = () => { again.remove(); $(".wiz-step", m).textContent = "Czekam na stan ekspresu…"; watch(); };
+        $(".wiz-actions", m).prepend(again);
+        return;
+      }
+      for (const step of v.steps || []) {
+        if (!last || step.state_code !== last.state_code) {
+          $(".wiz-log", m).insertAdjacentHTML("beforeend", `<span class="step">${esc(t.step(step))}</span>`);
+          steps += 1;
+        }
+        last = step;
+      }
+      show();
+      if (v.cancelled) return finish("Proces przerwany na ekspresie.", false);
+      if (v.completed || last?.terminal) return finish(`${last ? t.step(last) : "Zakończono"} ✅`, true);
+    }
+  };
+  watch();
+}
+
+function backupPanel() {
+  return `<article class="panel backup"><h3>Kopia zapasowa profili</h3>
+    <p class="muted small">Profile domowników i ich kawy w jednym pliku JSON, np. przed przeniesieniem panelu na inny komputer.
+      Historia parzeń i parowanie z ekspresem nie wchodzą do kopii.</p>
+    <div class="row wrap"><a class="btn ghost" href="/api/profiles/export" download>⬇️ Pobierz kopię</a>
+      <label class="btn ghost file-btn">⬆️ Wczytaj kopię<input type="file" accept="application/json,.json" hidden></label></div></article>`;
+}
+
+function bindBackup(el) {
+  const input = $(".backup input[type=file]", el);
+  input.onchange = async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      return toast("To nie jest plik kopii (niepoprawny JSON)", "error");
+    }
+    const n = Array.isArray(data?.profiles) ? data.profiles.length : 0;
+    if (!n) return toast("W pliku nie ma profili", "error");
+    const run = async (mode) => {
+      try {
+        const res = await api("profiles/import", { method: "POST", body: { mode, data } });
+        toast(`Wczytano profile: ${res.profiles}, kawy: ${res.drinks}`, "ok");
+        await loadProfiles();
+        render();
+      } catch (e) { toast(e.message, "error"); }
+    };
+    actionSheet({
+      title: `Wczytać ${n} ${n === 1 ? "profil" : "profile"}?`,
+      sub: esc(file.name),
+      items: [
+        { icon: "➕", label: "Dodaj do obecnych profili", run: () => run("merge") },
+        {
+          icon: "♻️", label: "Zastąp wszystkie profile", danger: true,
+          run: async () => {
+            const ok = await confirmAction({
+              title: "Zastąpić wszystkie profile?",
+              danger: `Obecne profile (${S.profiles.length}) i ich kawy zostaną usunięte i zastąpione kopią z pliku.`,
+              icon: "♻️", cta: "Zastąp",
+            });
+            if (ok) run("replace");
+          },
+        },
+      ],
+    });
+  };
 }
 
 async function viewSettings(el) {
-  if (!S.meta.paired) return unpairedView(el, "Ustawienia ekspresu", "Ustawienia są odczytywane z ekspresu, więc najpierw go sparuj.");
+  if (!S.meta.paired) {
+    unpairedView(el, "Ustawienia ekspresu", "Ustawienia są odczytywane z ekspresu, więc najpierw go sparuj.");
+    el.insertAdjacentHTML("beforeend", backupPanel());
+    return bindBackup(el);
+  }
   el.innerHTML = `<section class="section-head"><h1>Ustawienia ekspresu</h1>
     <p class="muted">Odczytane bezpośrednio z ekspresu. Każda zmiana jest zapisywana dopiero po potwierdzeniu.</p></section>
     <div class="settings-grid"><div class="skeleton tall"></div></div>
@@ -789,8 +1233,10 @@ async function viewSettings(el) {
     ${S.meta.can_pair ? `<article class="panel pair-cta">
       <div class="pair-icon" aria-hidden="true">🔗</div>
       <div class="grow"><h3>Parowanie</h3><p class="muted small">Sparowany jako „${esc(S.meta.label)}” · ${esc(S.meta.address)}. Sparuj ponownie, jeśli ekspres odrzuca połączenie albo zmienił adres IP.</p></div>
-      <button class="btn ghost" data-act="pair-open">🔗 Sparuj ponownie</button></article>` : ""}`;
+      <button class="btn ghost" data-act="pair-open">🔗 Sparuj ponownie</button></article>` : ""}
+    ${backupPanel()}`;
   bindPairButtons(el);
+  bindBackup(el);
   $$(".inline-form", el).forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault();
     const res = await runCommand(f.dataset.cmd, [$("input", f).value]);
@@ -917,10 +1363,60 @@ function renderProfileSwitch() {
   document.body.classList.toggle("no-profile", !p);
 }
 
+/** Keep the machine status the panel just read, so badges and the brew dialog use it. */
+function rememberStatus(st) {
+  if (!st) return;
+  S.machine = {
+    alerts: st.active_alerts || [],
+    blocking: st.blocking_alerts || [],
+    blocked_products: st.blocked_products || [],
+    alert_processes: st.alert_processes || {},
+    at: Date.now() / 1000,
+    age: 0,
+  };
+  renderBadges();
+}
+
+function renderBadges() {
+  const list = (S.machine.alerts || []).filter(ALERT_SEVERE);
+  const bad = list.some((a) => ALERT_LEVEL(a) === "bad");
+  $$("[data-badge]").forEach((b) => {
+    b.textContent = list.length;
+    b.classList.toggle("hidden", !list.length);
+    b.classList.toggle("bad", bad);
+    b.title = list.map((a) => t.alert(a)).join(", ");
+  });
+}
+
+function openMore() {
+  actionSheet({
+    title: "Więcej",
+    items: MORE.map((k) => ({ icon: VIEWS[k].icon, label: VIEWS[k].title, run: () => { location.hash = `#/${k}`; } })),
+  });
+}
+
+/** #/brew/<profile>/<drink>: a shortcut or NFC tag opening one drink's brew confirmation. */
+function openDeepLink(pid, did) {
+  history.replaceState(null, "", "#/profile");
+  const p = S.profiles.find((x) => x.id === pid);
+  const d = p?.drinks.find((x) => x.id === did);
+  if (p) selectProfile(p.id);
+  render();
+  if (!d) return toast("Nie znaleziono tej kawy. Może została usunięta.", "error");
+  brewDrink(p, d);
+}
+
 function render() {
+  const deep = location.hash.match(/^#\/brew\/(\w+)\/(\w+)/);
+  if (deep) return openDeepLink(deep[1], deep[2]);
   const key = (location.hash.match(/^#\/(\w+)/) || [])[1] || "profile";
   const view = VIEWS[key] || VIEWS.profile;
-  $$("nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === key));
+  const current = VIEWS[key] ? key : "profile";
+  $$(".side nav a, .tabbar a").forEach((a) => {
+    a.classList.toggle("on", a.dataset.view === current);
+    if (a.dataset.view === current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  $('.tabbar [data-view="more"]')?.classList.toggle("on", MORE.includes(current));
   const main = $("#view");
   main.classList.remove("enter");
   void main.offsetWidth;
@@ -940,6 +1436,7 @@ async function pollGateway() {
     const pairing = g.job?.kind === "pair";
     pill.className = `pill ${g.busy ? "busy" : !S.meta.paired ? "off" : g.connected ? "on" : "idle"}`;
     pill.querySelector("span").textContent = pairing ? "Parowanie…" : g.busy ? `Parzy: ${g.job?.title ?? "…"}` : !S.meta.paired ? "Niesparowany" : g.connected ? "Połączony" : "Gotowy";
+    if (g.machine?.at) { S.machine = g.machine; renderBadges(); }
   } catch {
     $("#conn").className = "pill off";
     $("#conn span").textContent = "Serwer offline";
@@ -981,9 +1478,14 @@ function hideSplash() {
 }
 
 async function boot() {
-  $("nav").innerHTML = Object.entries(VIEWS)
-    .map(([k, v]) => `<a href="#/${k}" data-view="${k}"><span class="ico">${v.icon}</span><span>${v.title}</span></a>`)
+  const badge = (k) => (k === "machine" ? `<b class="nav-badge hidden" data-badge></b>` : "");
+  $(".side nav").innerHTML = Object.entries(VIEWS)
+    .map(([k, v]) => `<a href="#/${k}" data-view="${k}"><span class="ico">${v.icon}</span><span>${v.title}</span>${badge(k)}</a>`)
     .join("");
+  $(".tabbar").innerHTML = TABS
+    .map((k) => `<a href="#/${k}" data-view="${k}"><span class="ico" aria-hidden="true">${VIEWS[k].icon}${badge(k)}</span><span>${VIEWS[k].title}</span></a>`)
+    .join("") + `<button type="button" data-view="more" aria-haspopup="dialog"><span class="ico" aria-hidden="true">⋯</span><span>Więcej</span></button>`;
+  $('.tabbar [data-view="more"]').onclick = openMore;
   try {
     S.meta = await api("meta");
   } catch (e) {

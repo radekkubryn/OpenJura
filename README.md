@@ -7,9 +7,13 @@ Lokalna aplikacja webowa do sterowania ekspresem **Jura E8 (ED), profil EF1120**
 - **Profile domowników** z własnymi kawami: moc, ilość wody, temperatura, pianka, opcje.
 - **Edytor kawy** z podglądem na żywo. Ilustracja SVG zmienia się razem z parametrami.
 - **Parzenie z podglądem postępu** (ramki `@TV:`) i przyciskiem „Przerwij” (`@TG:FF`).
+- **Szybkie parzenie**: „Powtórz” ostatnią kawę jednym dotknięciem i link do konkretnej kawy (skrót na iPhonie, naklejka NFC).
+- **Ostrzeżenia ekspresu wszędzie**: liczba komunikatów na zakładce „Ekspres” i ostrzeżenie w oknie parzenia (np. „Brak ziaren”).
+- **Statystyki domowników**: kto ile pije, ulubione kawy, godziny parzenia, ostatnie parzenia.
 - **Stan ekspresu**: komunikaty, zużycie do konserwacji, liczniki, statystyki napojów.
-- **Konserwacja**: czyszczenie, odkamienianie, filtr, płukanie i czyszczenie układu mleka.
-- **Ustawienia**: twardość wody, auto-off, język, jednostki, tryb parzenia, moduł WiFi.
+- **Konserwacja z kreatorem krok po kroku**: czyszczenie, odkamienianie, filtr, płukanie i czyszczenie układu mleka.
+- **Porządek w kawach**: duplikowanie, kopiowanie do innego profilu, zmiana kolejności.
+- **Ustawienia**: twardość wody, auto-off, język, jednostki, tryb parzenia, moduł WiFi, kopia zapasowa profili.
 - **Wszystkie funkcje API**: konsola z 53 komendami biblioteki, wygenerowana z jej rejestru.
 
 ## Jak to wygląda
@@ -29,7 +33,15 @@ i licznikiem zaparzeń. Wybrany profil przeglądarka zapamiętuje, więc na tele
 ![Moje kawy](docs/screenshots/02-moje-kawy.jpg)
 
 „Moje kawy” to zapisane napoje danej osoby. Na karcie widać ilustrację napoju, jego parametry
-(moc, ilość wody, temperatura, pianka) i notatkę. Kawę parzy się jednym przyciskiem „Parz”.
+(moc, ilość wody, temperatura, pianka), notatkę i liczbę zaparzeń. Kawę parzy się jednym przyciskiem „Parz”.
+Nad kawami jest ostatnio parzona kawa z przyciskiem „Powtórz”.
+
+Przycisk „⋯” na karcie otwiera opcje kawy: edycję, duplikat, kopię do innego profilu, przesunięcie
+wcześniej albo dalej, link do skrótu i usunięcie. Na komputerze kolejność zmienia się też przeciąganiem kart.
+
+**Link do skrótu** (`#/brew/<profil>/<kawa>`) otwiera panel od razu na potwierdzeniu parzenia tej kawy.
+Na iPhonie można z niego zrobić skrót w aplikacji Skróty („Otwórz adresy URL”), a na Androidzie albo iPhonie
+zapisać go na naklejce NFC przy ekspresie. Potwierdzenie zostaje, więc sam link niczego nie zaparzy.
 
 ### Edytor kawy
 
@@ -45,6 +57,7 @@ Opcje oznaczone „Eksperymentalne” nie były jeszcze testowane na prawdziwym 
 ![Potwierdzenie parzenia](docs/screenshots/04-potwierdzenie.jpg)
 
 Każde parzenie wymaga potwierdzenia. Okno pokazuje podsumowanie przepisu i adres ekspresu, do którego trafi polecenie.
+Jeśli ekspres zgłasza problem (np. „Brak ziaren”, „Uzupełnij wodę”), okno pokazuje też ostrzeżenie z ostatnio odczytanym stanem.
 
 ![Parzenie z postępem](docs/screenshots/05-parzenie.jpg)
 
@@ -66,6 +79,21 @@ Ten widok pokazuje komunikaty ekspresu (np. „Brak ziaren”, „Wymagane czysz
 czyszczenie, filtr i odkamienianie. Niżej są liczniki i statystyki napojów. „Szybkie akcje” blokują panel
 ekspresu, przerywają bieżący krok, restartują moduł WiFi albo usypiają ekspres.
 
+Panel odświeża stan ekspresu w tle (najwyżej co ok. 2 minuty), gdy połączenie z ekspresem i tak jest otwarte,
+np. po parzeniu albo odczycie. Sam nie otwiera połączenia, żeby nie zabierać modułu aplikacji J.O.E.
+Liczba komunikatów wymagających uwagi
+pojawia się na zakładce „Ekspres” (czerwona przy braku wody, ziaren itp., żółta przy konserwacji).
+
+### Statystyki
+
+![Statystyki](docs/screenshots/14-statystyki.jpg)
+
+Statystyki pokazują kawy zaparzone z panelu: ile dziś, w tygodniu, w miesiącu i łącznie, kto ile pije,
+ulubione kawy (z emoji osób, które je piją), godziny parzenia i ostatnie parzenia z wynikiem
+(gotowe, przerwane, błąd). Zakres to 7 dni, 30 dni albo cała historia.
+Historia zapisuje się w `data/history.jsonl` (symulator: `data/history.simulator.jsonl`) i nie trafia do gita.
+Zrzut pokazuje przykładową historię wygenerowaną dla symulatora.
+
 ### Konserwacja
 
 ![Konserwacja](docs/screenshots/08-care.jpg)
@@ -74,12 +102,23 @@ Stąd uruchamia się zdalnie czyszczenie, odkamienianie, wymianę filtra oraz p�
 Proces, o który prosi ekspres, jest wyróżniony.
 Każdy proces wymaga potwierdzenia, bo trzeba przy nim podejść do ekspresu (tabletka, odkamieniacz, woda).
 
+<img src="docs/screenshots/17-mobile-kreator.jpg" alt="Kreator konserwacji" width="300">
+
+Po starcie procesu panel otwiera kreator. Pokazuje bieżący krok („Opróżnij tackę”, „Wrzuć tabletkę”),
+listę kroków za nami i przycisk „Zrobione, dalej”, gdy ekspres czeka na potwierdzenie.
+Zamknięcie okna nie przerywa procesu, a „Śledź trwający proces” wraca do niego później.
+Kreator jest **eksperymentalny**: kroki procesów odtworzono z aplikacji J.O.E. i sprawdzono tylko na symulatorze.
+
 ### Ustawienia
 
 ![Ustawienia](docs/screenshots/09-settings.jpg)
 
 Ustawienia ekspresu to twardość wody, auto-off, język, jednostki, tryb parzenia i moduł WiFi.
 Zapis każdej zmiany wymaga potwierdzenia. Tu jest też ponowne parowanie, np. po zmianie IP.
+
+Na dole jest **kopia zapasowa profili**: „Pobierz kopię” zapisuje profile i kawy do pliku JSON,
+a „Wczytaj kopię” dodaje profile z pliku do obecnych albo zastępuje wszystkie (po potwierdzeniu).
+Kopia działa także bez sparowanego ekspresu.
 
 ### Wszystkie funkcje API
 
@@ -97,10 +136,13 @@ a potem wystarczy kliknąć „Paruj” i nacisnąć OK na ekspresie.
 
 ### Telefon
 
-<img src="docs/screenshots/13-mobile-profile.jpg" alt="Wybór profilu na telefonie" width="300"> <img src="docs/screenshots/12-mobile.jpg" alt="Moje kawy na telefonie" width="300">
+<img src="docs/screenshots/13-mobile-profile.jpg" alt="Wybór profilu na telefonie" width="240"> <img src="docs/screenshots/12-mobile.jpg" alt="Moje kawy na telefonie" width="240"> <img src="docs/screenshots/16-mobile-opcje-kawy.jpg" alt="Opcje kawy na telefonie" width="240"> <img src="docs/screenshots/15-mobile-statystyki.jpg" alt="Statystyki na telefonie" width="240">
 
-Na telefonie wybór profilu mieści się na jednym ekranie: mniejsza animowana kawa stoi obok nagłówka,
-a kafelki wszystkich domowników są widoczne bez przewijania.
+Na telefonie i tablecie zakładki są w pasku przypiętym do dołu ekranu: Moje kawy, Menu, Ekspres, Statystyki
+i „Więcej” (Konserwacja, Ustawienia, Wszystkie funkcje). Górny pasek ma jeden wiersz.
+Wybór profilu mieści się na jednym ekranie: mniejsza animowana kawa stoi obok nagłówka,
+a kafelki wszystkich domowników są widoczne bez przewijania. W „Moich kawach” nagłówek profilu ma jeden wiersz,
+a kawy są mniejszymi kartami, po dwie w rzędzie. Opcje kawy („⋯”) wysuwają się od dołu ekranu.
 
 Układ dopasowuje się do ekranu telefonu, więc kawę można zaparzyć z kanapy.
 Wystarczy otworzyć adres z sekcji [Uruchomienie](#uruchomienie) w przeglądarce telefonu w tej samej sieci WiFi.
@@ -200,13 +242,14 @@ run.sh / run.bat     nakładki uruchamiające run.py na macOS/Linux i Windows
 docs/screenshots/    zrzuty ekranu do README (symulator)
 web/                 SPA bez frameworka i bez CDN (działa offline)
   icons/             ikona panelu (icon.svg) i jej wersje PNG dla iPhone'a, Androida i przeglądarki
-  js/app.js          widoki, edytor, parzenie, konsola komend
+  js/app.js          widoki, edytor, parzenie, statystyki, kreator konserwacji, konsola komend
   js/drinks.js       parametryczne ilustracje SVG 12 napojów EF1120
   js/i18n.js         polskie nazwy alertów, stanów i ustawień
 server/
   app.py             serwer HTTP (stdlib), API JSON, statyczne pliki
   gateway.py         JEDNO połączenie z modułem, kolejka, zadania parzenia
-  profiles.py        profile + kawy w data/profiles.json (zapis atomowy)
+  profiles.py        profile + kawy w data/profiles.json (zapis atomowy), kolejność, kopia zapasowa
+  history.py         historia parzeń w data/history.jsonl (jedna linia JSON na parzenie)
 ```
 
 **Dlaczego „gateway”:** moduł Smart Connect przyjmuje tylko jedno połączenie i zrywa szybkie,
@@ -229,6 +272,9 @@ połączyć. W trakcie parzenia inne komendy dostają `409` (ekspres zajęty).
 - Parowanie z panelu przyjmuje tylko prywatne adresy IPv4 i wymaga `confirm: true`.
 - Komendy, które coś zmieniają (parzenie, konserwacja, zapis ustawień, WiFi), wymagają
   potwierdzenia w oknie z ostrzeżeniem biblioteki. Serwer przyjmuje je tylko z `confirm: true`.
+  Wyjątek: w kreatorze konserwacji „Zrobione, dalej” potwierdza krok bez osobnego okna, bo to odpowiedź
+  na prośbę ekspresu w procesie, który już zatwierdzono. Pominięcie kroku („Następny krok”, „Pomiń krok
+  quality assistant”) wymaga potwierdzenia.
 - Przepis jest budowany i walidowany lokalnie, zanim cokolwiek trafi do ekspresu.
   Odpowiedź `@tp:00` (ekspres odrzucił przepis) kończy zadanie błędem i niczego nie parzy.
 
@@ -240,7 +286,7 @@ połączyć. W trakcie parzenia inne komendy dostają `409` (ekspres zajęty).
 | Parzenie bez opcji dodatkowych | ✅ sprawdzone w bibliotece na S8/E6 · na E8 jeszcze nie uruchamiane |
 | Opcje Lightbrew / Sweet foam | ⚠️ **eksperymentalne**: E8 używa 17-bajtowego przepisu, którego nie testowano na sprzęcie; symulator go odrzuca |
 | Parametr „przerwa mleko → kawa” | ⚠️ eksperymentalny (oznaczony w edytorze) |
-| Interaktywne kroki procesów, PMode, timer, języki | ⚠️ eksperymentalne, testowane tylko na symulatorze |
+| Interaktywne kroki procesów (kreator konserwacji), PMode, timer, języki | ⚠️ eksperymentalne, testowane tylko na symulatorze |
 | Parowanie z panelu (przycisk „Sparuj ekspres”) | ⚠️ testowane tylko na symulatorze |
 | `language-download` | ❌ celowo niedostępne w panelu (wymaga pliku S-record) |
 | Aktualizacja firmware modułu (OTA) | ❌ pominięta, bo grozi trwałym uszkodzeniem modułu |
@@ -252,6 +298,9 @@ profile, edytor, zapis, parzenie (sukces, odrzucenie przepisu, anulowanie), kome
 z potwierdzeniem i widok mobilny 390 px.
 Parowanie z panelu przetestowano na symulatorze: start bez poświadczeń, sparowanie, anulowanie,
 restart z zapisanymi poświadczeniami. Układ sprawdzono pod kątem przepełnień przy 1440, 1180, 1000, 820, 390 i 360 px. Na prawdziwym ekspresie wykonano **wyłącznie odczyty**.
+
+Dolny pasek, statystyki, kreator konserwacji, link do kawy, duplikowanie, kolejność i import kopii sprawdzono
+na symulatorze w Chrome przy 1280, 1024, 820, 390, 375 i 360 px, także w trybie bez parowania.
 
 Launcher (`run.py`) sprawdzono na macOS: start bez `.venv`, ponowna instalacja po zmianie `requirements.txt`,
 odbudowa uszkodzonego `.venv` i start ze starszego Pythona 3.9 (launcher sam znalazł 3.14).

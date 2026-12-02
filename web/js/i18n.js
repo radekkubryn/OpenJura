@@ -152,6 +152,16 @@ export const t = {
   param: (k) => PARAMS[k] ?? human(k),
   temp: (k) => TEMPS[k] ?? k,
   presel: (k) => PRESEL[k] ?? human(k),
+  // One step of a maintenance process, as decoded by process-watch.
+  step: (s) => {
+    const state = s?.progress?.state;
+    const name = String(s?.name ?? "");
+    if (state && STATES[state]) return STATES[state];
+    if (STATES[name.toUpperCase()]) return STATES[name.toUpperCase()];
+    if (ALERTS[name]) return ALERTS[name];
+    if (/finish/i.test(name)) return "Zakończono";
+    return human(name || "…");
+  },
   human,
 };
 
