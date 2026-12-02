@@ -1,5 +1,6 @@
-import { DRINKS, drinkLabel, drinkSVG, setDrinkProgress } from "./drinks.js";
+import { drinkLabel, drinkSVG, drinkTag, setDrinkProgress } from "./drinks.js";
 import { t, ALERT_LEVEL } from "./i18n.js";
+import { LOCALES, getLang, setLang, tr, trOpt, trServer, whenLabel } from "./tr.js";
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -9,6 +10,11 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** tr() as HTML: the text is escaped, then {placeholders} named in `html` get that markup. */
+const trh = (key, params = {}, html = {}) => esc(tr(key, params)).replace(/\{(\w+)\}/g, (m, k) => html[k] ?? m);
+/** A job's message in the panel language (coded by the server, or raw library text). */
+const jobMsg = (j) => trServer(j?.code, j?.params, j?.message || "");
+const expBadge = (title = "") => `<span class="badge exp"${title ? ` title="${esc(title)}"` : ""}>${esc(tr("common.experimental"))}</span>`;
 
 const store = {
   get(k, d) {
@@ -31,11 +37,11 @@ async function api(path, { method = "GET", body } = {}) {
       signal: AbortSignal.timeout(ms),
     });
   } catch (e) {
-    throw new Error(e.name === "TimeoutError" ? `Brak odpowiedzi serwera po ${ms / 1000}s` : `Serwer niedostępny: ${e.message}`);
+    throw new Error(e.name === "TimeoutError" ? tr("api.timeout", { s: ms / 1000 }) : tr("api.offline", { detail: e.message }));
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || `HTTP ${res.status}`);
+    const err = new Error(trServer(data.code, data.params, data.error || `HTTP ${res.status}`));
     err.status = res.status;
     throw err;
   }
@@ -55,7 +61,7 @@ function modal(html, { wide = false, sheet = false, onClose } = {}) {
   const wrap = document.createElement("div");
   wrap.className = `modal-wrap${sheet ? " sheet-wrap" : ""}`;
   wrap.innerHTML = `<div class="modal ${wide ? "wide" : ""}${sheet ? " sheet" : ""}" role="dialog" aria-modal="true">
-    <button class="icon-btn close" aria-label="Zamknij">✕</button>${html}</div>`;
+    <button class="icon-btn close" aria-label="${esc(tr("common.close"))}">✕</button>${html}</div>`;
   const close = () => {
     wrap.classList.add("out");
     setTimeout(() => wrap.remove(), 220);
@@ -72,7 +78,7 @@ function modal(html, { wide = false, sheet = false, onClose } = {}) {
 }
 
 /** Explicit confirmation for anything with a physical effect on the machine. */
-function confirmAction({ title, text, danger, icon = "⚠️", cta = "Wykonaj", preview = "", extra = "" }) {
+function confirmAction({ title, text, danger, icon = "⚠️", cta = tr("common.execute"), preview = "", extra = "" }) {
   return new Promise((resolve) => {
     let done = false;
     const m = modal(
@@ -81,10 +87,10 @@ function confirmAction({ title, text, danger, icon = "⚠️", cta = "Wykonaj", 
         <h2>${esc(title)}</h2>
         ${text ? `<p class="muted">${text}</p>` : ""}
         ${extra}
-        ${danger ? `<div class="danger-box"><strong>Uwaga</strong><p>${esc(danger)}</p></div>` : ""}
-        <label class="check"><input type="checkbox" id="ack"> <span>Rozumiem i potwierdzam</span></label>
+        ${danger ? `<div class="danger-box"><strong>${esc(tr("common.attention"))}</strong><p>${esc(danger)}</p></div>` : ""}
+        <label class="check"><input type="checkbox" id="ack"> <span>${esc(tr("common.ack"))}</span></label>
         <div class="row end">
-          <button class="btn ghost" data-act="no">Anuluj</button>
+          <button class="btn ghost" data-act="no">${esc(tr("common.cancel"))}</button>
           <button class="btn primary" data-act="yes" disabled>${esc(cta)}</button>
         </div>
       </div>`,
@@ -109,19 +115,6 @@ function actionSheet({ title, sub = "", items }) {
   $$(".sheet-item", m).forEach((b) => (b.onclick = () => { m.close(); shown[b.dataset.i].run(); }));
   setTimeout(() => $(".sheet-item", m)?.focus(), 50);
   return m;
-}
-
-/** "dziś 8:12", "wczoraj 19:03", "3 dni temu", "12 lis". */
-function whenLabel(ts) {
-  const d = new Date(ts * 1000);
-  const now = new Date();
-  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((day(now) - day(d)) / 86400000);
-  const hm = d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
-  if (diff <= 0) return `dziś ${hm}`;
-  if (diff === 1) return `wczoraj ${hm}`;
-  if (diff < 7) return `${diff} dni temu`;
-  return d.toLocaleDateString("pl-PL", { day: "numeric", month: "short" });
 }
 
 // ---------------------------------------------------------------------------
@@ -192,22 +185,22 @@ function brewWarnings(product) {
   const blocked = (m.blocked_products || []).includes(product);
   if (!list.length && !blocked) return "";
   const age = m.age == null ? null : Math.round(m.age / 60);
-  return `<div class="warn-box"><strong>${blocked ? "Ekspres może odrzucić ten napój" : "Ekspres zgłasza"}</strong>
+  return `<div class="warn-box"><strong>${esc(tr(blocked ? "brew.warn_blocked" : "brew.warn_reports"))}</strong>
     <ul>${list.map((a) => `<li class="${ALERT_LEVEL(a)}">${esc(t.alert(a))}</li>`).join("")}</ul>
-    <p>${age == null || age < 1 ? "Stan sprzed chwili." : `Stan sprzed ${age} min.`} Sprawdź ekspres, zanim zaparzysz.</p></div>`;
+    <p>${esc(age == null || age < 1 ? tr("brew.state_fresh") : tr("brew.state_age", { n: age }))} ${esc(tr("brew.check_machine"))}</p></div>`;
 }
 
 async function brew({ product, params = {}, preselections = [], title, profile_id, drink_id }) {
-  if (S.activeJob) return toast("Ekspres już coś przygotowuje", "error");
-  if (!S.meta.paired) return openPairDialog({ reason: "Żeby zaparzyć kawę, najpierw sparuj ten komputer z ekspresem." });
+  if (S.activeJob) return toast(tr("brew.busy"), "error");
+  if (!S.meta.paired) return openPairDialog({ reason: tr("brew.pair_first") });
   const prod = S.products[product];
   const ok = await confirmAction({
-    title: `Zaparzyć ${title || drinkLabel(product)}?`,
+    title: tr("brew.confirm_title", { name: title || drinkLabel(product) }),
     text: `<div class="chips center">${paramSummary(product, params, preselections)}</div>
-           <p class="muted small">Podstaw filiżankę pod wylewkę. Polecenie trafi do ekspresu ${esc(S.meta.mode === "simulator" ? "(SYMULATOR)" : S.meta.address)}.</p>`,
+           <p class="muted small">${esc(tr("brew.place_cup", { target: S.meta.mode === "simulator" ? tr("brew.simulator_target") : S.meta.address }))}</p>`,
     preview: drinkSVG(product, prod, params, { preselections }),
     extra: brewWarnings(product),
-    cta: "☕ Parz teraz",
+    cta: `☕ ${tr("brew.cta")}`,
   });
   if (!ok) return;
   try {
@@ -232,12 +225,12 @@ function followJob(job, drink) {
         <div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" class="ring-bg"/><circle cx="60" cy="60" r="54" class="ring-fg" pathLength="100"/></svg></div>
       </div>
       <h2>${esc(drink.title || drinkLabel(drink.product))}</h2>
-      <p class="brew-state">Łączę z ekspresem…</p>
+      <p class="brew-state">${esc(tr("brew.connecting"))}</p>
       <p class="brew-pct">0%</p>
       <div class="brew-log"></div>
       <div class="row center">
-        <button class="btn danger" data-act="cancel">⏹ Przerwij</button>
-        <button class="btn ghost hidden" data-act="close">Zamknij</button>
+        <button class="btn danger" data-act="cancel">⏹ ${esc(tr("common.stop"))}</button>
+        <button class="btn ghost hidden" data-act="close">${esc(tr("common.close"))}</button>
       </div>
     </div>`;
   document.body.append(ov);
@@ -248,7 +241,7 @@ function followJob(job, drink) {
   $('[data-act="cancel"]', ov).onclick = async () => {
     try {
       await api(`jobs/${job.id}/cancel`, { method: "POST" });
-      $(".brew-state", ov).textContent = "Przerywam…";
+      $(".brew-state", ov).textContent = tr("common.stopping");
     } catch (e) { toast(e.message, "error"); }
   };
   $('[data-act="close"]', ov).onclick = () => { ov.classList.add("out"); setTimeout(() => ov.remove(), 300); };
@@ -270,7 +263,7 @@ function followJob(job, drink) {
         ring.style.strokeDashoffset = String(100 - shown * 100);
         $(".brew-pct", ov).textContent = `${Math.round(shown * 100)}%`;
       } else if (cur.message) {
-        $(".brew-state", ov).textContent = cur.message;
+        $(".brew-state", ov).textContent = jobMsg(cur);
       }
       if (["done", "cancelled", "error"].includes(cur.state)) break;
       await sleep(700);
@@ -284,12 +277,12 @@ function followJob(job, drink) {
       setDrinkProgress(svg, 1, prod, drink.params, drink.product);
       ring.style.strokeDashoffset = "0";
       $(".brew-pct", ov).textContent = "100%";
-      $(".brew-state", ov).textContent = cur.message;
+      $(".brew-state", ov).textContent = jobMsg(cur);
       ov.classList.add("celebrate");
-      toast(`${drink.title || drinkLabel(drink.product)} gotowe!`, "ok");
+      toast(tr("brew.ready_toast", { name: drink.title || drinkLabel(drink.product) }), "ok");
     } else {
-      $(".brew-state", ov).textContent = cur.message || cur.state;
-      toast(cur.message || "Parzenie przerwane", cur.state === "error" ? "error" : "info");
+      $(".brew-state", ov).textContent = jobMsg(cur) || cur.state;
+      toast(jobMsg(cur) || tr("brew.interrupted"), cur.state === "error" ? "error" : "info");
     }
     await loadProfiles();
     if (location.hash.startsWith("#/profile")) render();
@@ -301,7 +294,7 @@ function followJob(job, drink) {
 // ---------------------------------------------------------------------------
 function paramControl(p, value) {
   const label = `<div class="param-head"><span>${esc(t.param(p.kind))}</span>${
-    p.live_verified ? "" : `<span class="badge exp" title="Parametr nie był weryfikowany na sprzęcie — może źle zaparzyć">eksperymentalny</span>`
+    p.live_verified ? "" : `<span class="badge exp" title="${esc(tr("editor.param_unverified"))}">${esc(tr("common.experimental_param"))}</span>`
   }<output data-out="${p.kind}"></output></div>`;
   if (p.kind === "coffee_strength") {
     return `<div class="param" data-kind="${p.kind}">${label}
@@ -329,7 +322,7 @@ function openEditor({ drink = null, productName = null } = {}) {
   };
   const m = modal(
     `<div class="editor">
-      <header><h2>${drink ? "Edytuj kawę" : "Nowa kawa"}${prof ? ` <span class="muted">dla ${esc(prof.emoji)} ${esc(prof.name)}</span>` : ""}</h2></header>
+      <header><h2>${esc(tr(drink ? "editor.edit_title" : "editor.new_title"))}${prof ? ` <span class="muted">${esc(tr("editor.for", { who: `${prof.emoji} ${prof.name}` }))}</span>` : ""}</h2></header>
       <div class="carousel">${names
         .map((n) => `<button type="button" class="tile ${n === state.product ? "on" : ""}" data-product="${n}">
           ${drinkSVG(n, S.products[n], {}, { animate: false })}<span>${esc(drinkLabel(n))}</span></button>`)
@@ -337,13 +330,13 @@ function openEditor({ drink = null, productName = null } = {}) {
       <div class="editor-body">
         <div class="preview"><div class="preview-svg"></div><div class="preview-name"></div><div class="chips center preview-chips"></div></div>
         <form class="controls" autocomplete="off">
-          <label class="field"><span>Nazwa</span><input name="title" maxlength="40" placeholder="np. Poranne latte"></label>
+          <label class="field"><span>${esc(tr("editor.name"))}</span><input name="title" maxlength="40" placeholder="${esc(tr("editor.name_ph"))}"></label>
           <div class="params"></div>
           <div class="presel"></div>
-          <label class="field"><span>Notatka</span><input name="note" maxlength="140" placeholder="np. z mlekiem owsianym"></label>
+          <label class="field"><span>${esc(tr("editor.note"))}</span><input name="note" maxlength="140" placeholder="${esc(tr("editor.note_ph"))}"></label>
           <div class="row end">
-            <button type="button" class="btn ghost" data-act="brew">☕ Zaparz bez zapisu</button>
-            ${prof ? `<button type="submit" class="btn primary">💾 ${drink ? "Zapisz zmiany" : "Dodaj do profilu"}</button>` : ""}
+            <button type="button" class="btn ghost" data-act="brew">☕ ${esc(tr("editor.brew_nosave"))}</button>
+            ${prof ? `<button type="submit" class="btn primary">💾 ${esc(tr(drink ? "editor.save_changes" : "editor.add_to_profile"))}</button>` : ""}
           </div>
         </form>
       </div>
@@ -371,7 +364,7 @@ function openEditor({ drink = null, productName = null } = {}) {
       .map((p) => paramControl(p, state.params[p.kind] ?? p.default))
       .join("");
     $(".presel", m).innerHTML = prod.preselections.length
-      ? `<div class="param-head"><span>Opcje</span><span class="badge exp" title="Opcje dodatkowe nie były weryfikowane na sprzęcie — ekspres może odrzucić przepis">eksperymentalne</span></div><div class="toggles">${prod.preselections
+      ? `<div class="param-head"><span>${esc(tr("editor.options"))}</span>${expBadge(tr("editor.options_unverified"))}</div><div class="toggles">${prod.preselections
           .map((p) => `<button type="button" class="toggle ${state.preselections.includes(p) ? "on" : ""}" data-presel="${p}">${esc(t.presel(p))}</button>`)
           .join("")}</div>`
       : "";
@@ -424,7 +417,7 @@ function openEditor({ drink = null, productName = null } = {}) {
     try {
       if (drink) await api(`profiles/${prof.id}/drinks/${drink.id}`, { method: "PUT", body: payload() });
       else await api(`profiles/${prof.id}/drinks`, { method: "POST", body: payload() });
-      toast(drink ? "Zapisano zmiany" : "Dodano kawę do profilu", "ok");
+      toast(tr(drink ? "editor.saved" : "editor.added"), "ok");
       m.close();
       await loadProfiles();
       render();
@@ -437,89 +430,110 @@ function openEditor({ drink = null, productName = null } = {}) {
 // ---------------------------------------------------------------------------
 const PAIR_SECONDS = 120;
 
-function pairCTA(title = "Ten komputer nie jest sparowany z ekspresem") {
+function pairCTA(title = tr("pair.cta_title")) {
   return `<article class="panel pair-cta">
       <div class="pair-icon" aria-hidden="true">🔗</div>
       <div class="grow"><h3>${esc(title)}</h3>
-        <p class="muted small">Panel działa na nowym urządzeniu, więc ekspres jeszcze go nie zna. Sparuj go raz: wybierz ekspres, a potem naciśnij OK na jego wyświetlaczu.</p></div>
-      <button class="btn primary" data-act="pair-open">🔗 Sparuj ekspres</button>
+        <p class="muted small">${esc(tr("pair.cta_text"))}</p></div>
+      <button class="btn primary" data-act="pair-open">🔗 ${esc(tr("pair.button"))}</button>
     </article>`;
 }
 
 function bindPairButtons(root) {
   $$('[data-act="pair-open"]', root).forEach((b) => (b.onclick = () => openPairDialog()));
+  $$('[data-act="setup-open"]', root).forEach((b) => (b.onclick = () => openSetupWizard()));
+  $$('[data-act="setup-toggle"]', root).forEach((b) => (b.onclick = () => {
+    store.set(SETUP_ON, !wizardOn());
+    toast(tr(wizardOn() ? "setup.toggled_on" : "setup.toggled_off"), "info");
+    render();
+  }));
 }
 
 function openPairDialog({ job = null, reason = "" } = {}) {
-  if (!S.meta.can_pair) return toast("Symulator nie wymaga parowania", "info");
+  if (!S.meta.can_pair) return toast(tr("pair.sim_no_pair"), "info");
+  let flow;
+  const m = modal(`<div class="pair-host"></div>`, { onClose: () => flow?.stop() });
+  flow = mountPairing($(".pair-host", m), { job, reason, onFinish: () => m.close() });
+}
+
+/**
+ * Pick a machine on the network, start pairing and follow the job until it ends.
+ * Renders into `root` (the pair dialog or a step of the setup wizard) and returns
+ * `stop()`, which cancels a pairing still waiting on the machine: closing the host
+ * mid-wait must free the machine, not leave the job holding it.
+ */
+function mountPairing(root, { job = null, reason = "", onFinish, onState, inWizard = false, address = "", autostart = false } = {}) {
   let polling = false;
-  const m = modal(`<div class="pair">
+  let jobId = null;
+  root.innerHTML = `<div class="pair">
       <div class="pair-step" data-step="pick">
-        <div class="pair-icon big" aria-hidden="true">🔗</div>
-        <h2>${S.meta.paired ? "Sparuj ponownie" : "Sparuj z ekspresem"}</h2>
-        <p class="muted">${esc(reason || "Ekspres i ten komputer muszą być w tej samej sieci WiFi. Po kliknięciu „Paruj” na wyświetlaczu ekspresu pojawi się prośba o połączenie.")}</p>
-        ${S.meta.paired ? `<div class="danger-box"><strong>Uwaga</strong><p>Nowe parowanie zastąpi zapisane poświadczenia „${esc(S.meta.label)}” na tym komputerze.</p></div>` : ""}
-        <div class="row pair-scan"><button type="button" class="btn ghost" data-act="scan">🔍 Szukaj w sieci</button><span class="muted small scan-note"></span></div>
+        ${inWizard ? "" : `<div class="pair-icon big" aria-hidden="true">🔗</div>
+        <h2>${esc(tr(S.meta.paired ? "pair.title_again" : "pair.title"))}</h2>`}
+        <p class="muted">${esc(reason || tr("pair.intro"))}</p>
+        ${S.meta.paired && !inWizard ? `<div class="danger-box"><strong>${esc(tr("common.attention"))}</strong><p>${esc(tr("pair.replace_warning", { label: S.meta.label }))}</p></div>` : ""}
+        <div class="row pair-scan"><button type="button" class="btn ghost" data-act="scan">🔍 ${esc(tr("pair.scan"))}</button><span class="muted small scan-note"></span></div>
         <div class="machine-list"></div>
         <form class="pair-form" autocomplete="off">
-          <label class="field"><span>Adres IP ekspresu</span><input name="address" required inputmode="decimal" placeholder="np. 192.168.1.42" value="${esc(store.get("jura.pairAddress", ""))}"></label>
-          <label class="field"><span>PIN (tylko jeśli ekspres go wymaga)</span><input name="pin" maxlength="16" placeholder="zostaw puste, jeśli brak"></label>
-          <div class="row end"><button type="submit" class="btn primary">🔗 Paruj</button></div>
+          <label class="field"><span>${esc(tr("pair.address"))}</span><input name="address" required inputmode="decimal" placeholder="${esc(tr("pair.address_ph"))}" value="${esc(address || store.get("jura.pairAddress", ""))}"></label>
+          <label class="field"><span>${esc(tr("pair.pin"))}</span><input name="pin" maxlength="16" placeholder="${esc(tr("pair.pin_ph"))}"></label>
+          <div class="row end"><button type="submit" class="btn primary">🔗 ${esc(tr("pair.submit"))}</button></div>
         </form>
       </div>
       <div class="pair-step hidden" data-step="wait">
         <div class="pair-wait" aria-hidden="true"><span class="pair-pulse"></span><span class="pair-icon big">☕</span></div>
-        <h2>Naciśnij OK na ekspresie</h2>
-        <p class="muted pair-msg">Łączę z modułem WiFi ekspresu…</p>
+        <h2>${esc(tr("pair.press_ok"))}</h2>
+        <p class="muted pair-msg">${esc(tr("pair.connecting"))}</p>
         <p class="pair-count"></p>
-        <div class="row center"><button type="button" class="btn ghost" data-act="cancel">Anuluj</button></div>
+        <div class="row center"><button type="button" class="btn ghost" data-act="cancel">${esc(tr("common.cancel"))}</button></div>
       </div>
       <div class="pair-step hidden" data-step="end">
         <div class="pair-icon big pair-end-icon" aria-hidden="true"></div>
         <h2 class="pair-end-title"></h2>
         <p class="muted pair-end-msg"></p>
-        <div class="row center"><button type="button" class="btn ghost hidden" data-act="retry">Spróbuj ponownie</button><button type="button" class="btn primary" data-act="finish">Gotowe</button></div>
+        <div class="row center"><button type="button" class="btn ghost hidden" data-act="retry">${esc(tr("pair.retry"))}</button><button type="button" class="btn primary" data-act="finish">${esc(tr(inWizard ? "setup.next" : "common.done"))}</button></div>
       </div>
-    </div>`, {
-    onClose: () => {
-      // Closing the dialog mid-wait must free the machine, not leave the job holding it.
-      if (polling && m.dataset.job) api(`jobs/${m.dataset.job}/cancel`, { method: "POST" }).catch(() => {});
-      polling = false;
-    },
-  });
+    </div>`;
 
-  const show = (step) => $$(".pair-step", m).forEach((el) => el.classList.toggle("hidden", el.dataset.step !== step));
-  const form = $(".pair-form", m);
+  const show = (step) => {
+    $$(".pair-step", root).forEach((el) => el.classList.toggle("hidden", el.dataset.step !== step));
+    onState?.(step);
+  };
+  const form = $(".pair-form", root);
 
-  $('[data-act="scan"]', m).onclick = async (e) => {
+  $('[data-act="scan"]', root).onclick = async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    $(".scan-note", m).textContent = "Szukam (ok. 3 s)…";
-    $(".machine-list", m).innerHTML = "";
+    $(".scan-note", root).textContent = tr("pair.scanning");
+    $(".machine-list", root).innerHTML = "";
     try {
       const res = await api("pair/discover", { method: "POST" });
-      $(".scan-note", m).textContent = res.warning || (res.machines.length ? `Znaleziono: ${res.machines.length}` : "Nie znaleziono. Wpisz adres IP ręcznie (widać go w ustawieniach routera).");
-      $(".machine-list", m).innerHTML = res.machines.map((x) => `<button type="button" class="machine-pick" data-address="${esc(x.address)}">
+      $(".scan-note", root).textContent = (res.warning && trServer(res.warning_code, res.warning_params, res.warning))
+        || (res.machines.length ? tr("pair.found", { n: res.machines.length }) : tr("pair.none_found"));
+      $(".machine-list", root).innerHTML = res.machines.map((x) => `<button type="button" class="machine-pick" data-address="${esc(x.address)}">
           <span class="pair-icon" aria-hidden="true">☕</span><span class="grow"><strong>${esc(x.name || "Jura")}</strong><span class="muted small">${esc(x.address)}${x.fw ? ` · ${esc(x.fw)}` : ""}</span></span></button>`).join("");
-      $$(".machine-pick", m).forEach((b) => (b.onclick = () => {
+      $$(".machine-pick", root).forEach((b) => (b.onclick = () => {
         form.address.value = b.dataset.address;
-        $$(".machine-pick", m).forEach((x) => x.classList.toggle("on", x === b));
+        $$(".machine-pick", root).forEach((x) => x.classList.toggle("on", x === b));
       }));
     } catch (err) {
-      $(".scan-note", m).textContent = err.message;
+      $(".scan-note", root).textContent = err.message;
     } finally { btn.disabled = false; }
   };
 
+  let result = null;
   const finish = async (cur) => {
     polling = false;
+    result = cur;
     show("end");
     const ok = cur.state === "done";
-    $(".pair-end-icon", m).textContent = ok ? "✅" : cur.state === "cancelled" ? "✋" : "⚠️";
-    $(".pair-end-title", m).textContent = ok ? "Sparowano!" : cur.state === "cancelled" ? "Anulowano" : "Nie udało się sparować";
-    $(".pair-end-msg", m).textContent = cur.message || "";
-    $('[data-act="retry"]', m).classList.toggle("hidden", ok);
+    $(".pair-end-icon", root).textContent = ok ? "✅" : cur.state === "cancelled" ? "✋" : "⚠️";
+    $(".pair-end-title", root).textContent = tr(ok ? "pair.ok_title" : cur.state === "cancelled" ? "pair.cancelled_title" : "pair.fail_title");
+    $(".pair-end-msg", root).textContent = jobMsg(cur);
+    $('[data-act="retry"]', root).classList.toggle("hidden", ok);
+    // In the wizard a failed pairing offers "Try again" (and the wizard's own Back), not "Next".
+    $('[data-act="finish"]', root).classList.toggle("hidden", inWizard && !ok);
     if (ok) {
-      toast("Ekspres sparowany", "ok");
+      toast(tr("pair.ok_toast"), "ok");
       await reloadMeta();
       render();
       pollGateway();
@@ -533,22 +547,21 @@ function openPairDialog({ job = null, reason = "" } = {}) {
     const t0 = Date.now() - Math.max(0, (start.elapsed || 0) * 1000);
     let cur = start;
     while (polling) {
-      $(".pair-msg", m).textContent = cur.message || "…";
+      $(".pair-msg", root).textContent = jobMsg(cur) || "…";
       const left = Math.max(0, PAIR_SECONDS - Math.round((Date.now() - t0) / 1000));
-      $(".pair-count", m).textContent = `${left} s`;
+      $(".pair-count", root).textContent = `${left} s`;
       if (["done", "cancelled", "error"].includes(cur.state)) return finish(cur);
       await sleep(800);
       try { cur = await api(`jobs/${start.id}`); } catch { /* transient */ }
     }
   };
 
-  $('[data-act="cancel"]', m).onclick = async () => {
-    const id = m.dataset.job;
-    $(".pair-msg", m).textContent = "Przerywam…";
-    try { if (id) await api(`jobs/${id}/cancel`, { method: "POST" }); } catch (e) { toast(e.message, "error"); }
+  $('[data-act="cancel"]', root).onclick = async () => {
+    $(".pair-msg", root).textContent = tr("common.stopping");
+    try { if (jobId) await api(`jobs/${jobId}/cancel`, { method: "POST" }); } catch (e) { toast(e.message, "error"); }
   };
-  $('[data-act="retry"]', m).onclick = () => show("pick");
-  $('[data-act="finish"]', m).onclick = () => m.close();
+  $('[data-act="retry"]', root).onclick = () => show("pick");
+  $('[data-act="finish"]', root).onclick = () => onFinish?.(result);
 
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -556,13 +569,428 @@ function openPairDialog({ job = null, reason = "" } = {}) {
     store.set("jura.pairAddress", address);
     try {
       const j = await api("pair", { method: "POST", body: { address, pin: form.pin.value.trim(), confirm: true } });
-      m.dataset.job = j.id;
+      jobId = j.id;
       follow(j);
     } catch (err) { toast(err.message, "error"); }
   };
 
-  if (job) { m.dataset.job = job.id; follow(job); }
+  if (job) { jobId = job.id; follow(job); }
+  else if (autostart) form.requestSubmit();
   else setTimeout(() => form.address.focus(), 50);
+
+  return {
+    stop() {
+      if (polling && jobId) api(`jobs/${jobId}/cancel`, { method: "POST" }).catch(() => {});
+      polling = false;
+    },
+    get waiting() { return polling; },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// setup wizard (first run without a paired machine, or from Settings)
+// ---------------------------------------------------------------------------
+// "Skip" hides the wizard until the panel is opened again on this device.
+const SETUP_SKIP = "jura.setupSkipped";
+const setupSkipped = () => { try { return sessionStorage.getItem(SETUP_SKIP) === "1"; } catch { return false; } };
+const skipSetup = () => { try { sessionStorage.setItem(SETUP_SKIP, "1"); } catch { /* private mode */ } };
+
+// Simulation only for now: the server offers the wizard (meta.setup_wizard) only in the
+// simulator or with --simulate-setup, and each device switches it on in Settings.
+const SETUP_ON = "jura.setupWizard";
+const wizardOn = () => Boolean(S.meta?.setup_wizard) && store.get(SETUP_ON, false) === true;
+
+function setupPanel() {
+  if (!S.meta.setup_wizard) return "";
+  const on = wizardOn();
+  return `<article class="panel pair-cta setup-cta"><div class="pair-icon" aria-hidden="true">🧭</div>
+    <div class="grow"><h3>${esc(tr("setup.title"))} ${expBadge()}</h3><p class="muted small">${esc(tr("setup.cta_text"))}</p></div>
+    <div class="row wrap setup-cta-acts">
+      <button type="button" class="toggle${on ? " on" : ""}" role="switch" aria-checked="${on}" data-act="setup-toggle">${esc(tr(on ? "setup.toggle_on" : "setup.toggle_off"))}</button>
+      ${on ? `<button class="btn ghost" data-act="setup-open">🧭 ${esc(tr("setup.open"))}</button>` : ""}
+    </div></article>`;
+}
+
+/**
+ * Step by step: language, which machine, pairing on the network, first profile.
+ * The machine must already be on WiFi; for a new one the wizard sends the user to
+ * J.O.E. first (WiFi data over Bluetooth comes later, once the protocol is known).
+ */
+function openSetupWizard({ auto = false } = {}) {
+  if (!wizardOn()) return;
+  const sim = S.meta.mode === "simulator";
+  const STAGES = ["welcome", "machine", "connect", "profile", "done"];
+  const STAGE_OF = { bluetooth: "machine", wifi: "machine", joining: "machine", joe: "machine" };
+  let step = auto ? "welcome" : "machine";
+  let path = "wifi"; // "wifi": already on the network · "new": not yet
+  let flow = null;
+  const trail = [];
+  let gen = 0; // bumps on every step change, so async work of a step that was left stops
+  let bt = null; // last /api/setup/status
+  let devices = null; // last Bluetooth scan
+  let device = null; // picked device (simulated module only)
+  let ssid = null; // network name typed so far; the password is never kept
+  let provJob = null; // running WiFi provisioning job
+  let pairAt = null; // the machine's address once provisioning found it
+  const stopProv = () => {
+    if (provJob) api(`jobs/${provJob.id}/cancel`, { method: "POST" }).catch(() => {});
+    provJob = null;
+  };
+  const m = modal(`<div class="setup"><ol class="setup-steps" aria-hidden="true"></ol><p class="setup-stage" aria-hidden="true"></p><div class="setup-body"></div></div>`, {
+    wide: false,
+    onClose: () => {
+      flow?.stop();
+      stopProv();
+      gen++;
+      // Closing an unfinished first-run wizard counts as "Skip".
+      if (auto && !S.meta.paired) skipSetup();
+    },
+  });
+  m.classList.add("setup-wrap");
+  const body = $(".setup-body", m);
+
+  const go = (next, { back = false } = {}) => {
+    flow?.stop();
+    flow = null;
+    if (step === "joining") stopProv();
+    gen++;
+    if (!back) trail.push(step);
+    step = next;
+    draw();
+  };
+  const goBack = () => { if (trail.length) go(trail.pop(), { back: true }); };
+
+  const nav = ({ back = true, skip = false, next = null, nextLabel = tr("setup.next") } = {}) => `<div class="row setup-nav">
+      ${back && trail.length ? `<button type="button" class="btn ghost" data-act="back">← ${esc(tr("setup.back"))}</button>` : ""}
+      ${skip ? `<button type="button" class="btn ghost" data-act="skip">${esc(tr("setup.skip"))}</button>` : ""}
+      <span class="grow"></span>
+      ${next ? `<button type="button" class="btn primary" data-act="next">${esc(nextLabel)} →</button>` : ""}
+    </div>`;
+
+  const bindNav = (onNext) => {
+    $('[data-act="back"]', body)?.addEventListener("click", goBack);
+    $('[data-act="skip"]', body)?.addEventListener("click", () => { skipSetup(); m.close(); });
+    if (onNext) $('[data-act="next"]', body)?.addEventListener("click", onNext);
+  };
+
+  const drawStages = () => {
+    const at = STAGES.indexOf(STAGE_OF[step] ?? step);
+    const shown = auto ? STAGES : STAGES.slice(1);
+    $(".setup-steps", m).innerHTML = shown.map((k) => {
+      const i = STAGES.indexOf(k);
+      return `<li class="${i < at ? "past" : i === at ? "now" : ""}"><span>${esc(tr(`setup.stage.${k}`))}</span></li>`;
+    }).join("");
+    // Phones show only the bar and this caption: five labels do not fit.
+    $(".setup-stage", m).textContent = tr("setup.stage_of", { n: shown.indexOf(STAGES[at]) + 1, total: shown.length, name: tr(`setup.stage.${STAGES[at]}`) });
+  };
+
+  const steps = {
+    welcome() {
+      const cur = getLang();
+      body.innerHTML = `<div class="setup-hero" aria-hidden="true">☕</div>
+        <h2>${esc(tr("setup.welcome_title"))}</h2>
+        <p class="muted">${esc(tr("setup.welcome_text"))}</p>
+        <div class="setup-lang"><span class="muted small">🌐 ${esc(tr("settings.lang_title"))}</span>
+          <div class="seg" role="group" aria-label="${esc(tr("settings.lang_title"))}">${Object.entries(LOCALES)
+            .map(([k, l]) => `<button type="button" lang="${k}" data-lang="${k}" class="${k === cur ? "on" : ""}" aria-pressed="${k === cur}">${esc(l.name)}</button>`).join("")}</div></div>
+        ${nav({ skip: true, next: true, nextLabel: tr("setup.start") })}`;
+      // A new language redraws the panel behind and this step, without closing the wizard.
+      $$("[data-lang]", body).forEach((b) => (b.onclick = () => { setLang(b.dataset.lang); applyLang(); draw(); }));
+      bindNav(() => go("machine"));
+    },
+    machine() {
+      const opt = (k, icon) => `<label class="setup-choice${path === k ? " on" : ""}"><input type="radio" name="path" value="${k}" ${path === k ? "checked" : ""}>
+          <span class="ico" aria-hidden="true">${icon}</span><span class="grow"><strong>${esc(tr(`setup.path_${k}`))}</strong>
+          <span class="muted small">${esc(tr(`setup.path_${k}_text`))}</span></span></label>`;
+      body.innerHTML = `<h2>${esc(tr("setup.machine_title"))}</h2>
+        <p class="muted">${esc(tr("setup.machine_text"))}</p>
+        ${sim ? `<div class="warn-box"><strong>${esc(tr("setup.sim_title"))}</strong><p>${esc(tr("setup.sim_note"))}</p></div>`
+          : S.meta.paired ? `<div class="danger-box"><strong>${esc(tr("common.attention"))}</strong><p>${esc(tr("pair.replace_warning", { label: S.meta.label }))}</p></div>` : ""}
+        <div class="setup-choices" role="radiogroup">${opt("wifi", "📶")}${opt("new", "📦")}</div>
+        ${nav({ skip: auto, next: true })}`;
+      $$('input[name="path"]', body).forEach((r) => (r.onchange = () => {
+        path = r.value;
+        $$(".setup-choice", body).forEach((c) => c.classList.toggle("on", $("input", c).checked));
+      }));
+      bindNav(() => go(path === "new" ? "bluetooth" : "connect"));
+    },
+    bluetooth() {
+      const my = gen;
+      const live = () => my === gen;
+      let scanning = false;
+      body.innerHTML = `<div class="setup-hero" aria-hidden="true">📡</div>
+        <h2>${esc(tr("setup.bt_title"))}</h2>
+        <p class="muted setup-bt-text"></p>
+        <div class="setup-bt" aria-live="polite"></div>
+        <div class="setup-scan"></div>
+        ${nav({ next: true })}`;
+      const next = $('[data-act="next"]', body);
+      const canSend = () => Boolean(bt?.can_provision && bt?.bluetooth?.available);
+      bindNav(() => go(canSend() ? "wifi" : "joe"));
+
+      const signal = (rssi) => {
+        const n = rssi >= -60 ? 4 : rssi >= -70 ? 3 : rssi >= -80 ? 2 : 1;
+        return `${"▂▄▆█".slice(0, n)} ${rssi} dBm`;
+      };
+      const item = (d) => {
+        const inner = `<span class="pair-icon" aria-hidden="true">${d.likely ? "☕" : "📶"}</span><span class="grow"><strong>${esc(d.name || tr("setup.bt_unnamed"))}</strong>
+          <span class="muted small">${esc(d.likely ? tr("setup.bt_likely") : d.id)}${d.rssi != null ? ` · <span class="sig">${esc(signal(d.rssi))}</span>` : ""}</span></span>`;
+        // Only a module the panel can talk to is something to pick; otherwise the list is information.
+        return bt.can_provision
+          ? `<button type="button" class="machine-pick${d.id === device ? " on" : ""}" data-dev="${esc(d.id)}" aria-pressed="${d.id === device}">${inner}</button>`
+          : `<div class="machine-pick static">${inner}</div>`;
+      };
+
+      const paint = () => {
+        if (!live()) return;
+        const b = bt?.bluetooth;
+        $(".setup-bt-text", body).textContent = tr("setup.bt_text", { host: bt?.host || "…" });
+        let html;
+        if (!bt || bt.state === "checking") {
+          html = `<div class="setup-status"><span class="setup-spin" aria-hidden="true"></span>${esc(tr("setup.bt_checking"))}</div>`;
+        } else if (b?.available) {
+          html = `<div class="setup-status ok">✅ ${esc(tr("setup.bt_ok"))}${bt.transport === "simulated" ? ` <span class="badge exp">${esc(tr("setup.sim_badge"))}</span>` : ""}</div>`;
+        } else {
+          const kind = b?.kind || "error";
+          const hint = trOpt(`setup.hint.${kind}.${bt.os}`) ?? trOpt(`setup.hint.${kind}`) ?? tr("setup.hint.error");
+          html = `<div class="setup-status bad"><strong>⚠️ ${esc(trServer(`ble_${kind}`, { detail: b?.detail || "" }, b?.detail || kind))}</strong>
+            <p>${esc(hint)}</p>${b?.detail && kind !== "missing" && kind !== "error" ? `<p class="muted small setup-detail">${esc(b.detail)}</p>` : ""}
+            <button type="button" class="btn ghost" data-act="recheck">↻ ${esc(tr("setup.bt_recheck"))}</button></div>`;
+        }
+        $(".setup-bt", body).innerHTML = html;
+
+        let scan = "";
+        if (bt?.state !== "checking" && b?.available) {
+          scan = `<p class="muted small setup-mode-hint">${esc(tr("setup.bt_mode_hint"))}</p>
+            <div class="row pair-scan"><button type="button" class="btn ${devices ? "ghost" : "primary"}" data-act="scan" ${scanning ? "disabled" : ""}>🔍 ${esc(tr(scanning ? "setup.bt_scanning" : devices ? "setup.bt_rescan" : "setup.bt_scan"))}</button></div>`;
+          if (devices && !scanning) {
+            const likely = devices.filter((d) => d.likely);
+            const rest = devices.filter((d) => !d.likely);
+            scan += devices.length
+              ? `${likely.length ? `<div class="machine-list">${likely.map(item).join("")}</div>` : `<p class="muted small">${esc(tr("setup.bt_no_likely"))}</p>`}
+                 ${rest.length ? `<details class="setup-others"${likely.length ? "" : " open"}><summary>${esc(tr("setup.bt_others", { n: rest.length }))}</summary><div class="machine-list">${rest.map(item).join("")}</div></details>` : ""}
+                 <p class="muted small">${esc(tr(bt.can_provision ? "setup.bt_pick" : "setup.bt_guess_note"))}</p>`
+              : `<p class="muted">${esc(tr("setup.bt_none"))}</p>`;
+          }
+        }
+        $(".setup-scan", body).innerHTML = scan;
+        if (next) {
+          next.textContent = `${tr(canSend() ? "setup.next" : "setup.bt_to_joe")} →`;
+          next.disabled = canSend() && !devices?.some((d) => d.id === device);
+        }
+        $('[data-act="recheck"]', body)?.addEventListener("click", async () => {
+          try { bt = await api("setup/check", { method: "POST" }); } catch (e) { return toast(e.message, "error"); }
+          poll();
+        });
+        $('[data-act="scan"]', body)?.addEventListener("click", async () => {
+          scanning = true;
+          paint();
+          try {
+            devices = (await api("setup/scan", { method: "POST" })).devices;
+            if (!devices.some((d) => d.id === device)) device = devices.find((d) => d.likely)?.id ?? null;
+            if (!bt.can_provision) device = null;
+          } catch (e) {
+            toast(e.message, "error");
+            try { bt = await api("setup/status"); } catch { /* keep the old one */ }
+          } finally {
+            scanning = false;
+            paint();
+          }
+        });
+        $$("[data-dev]", body).forEach((el) => (el.onclick = () => { device = el.dataset.dev; paint(); }));
+      };
+
+      const poll = async () => {
+        for (let i = 0; i < 40 && live(); i++) {
+          try { bt = await api("setup/status"); } catch (e) { toast(e.message, "error"); return; }
+          paint();
+          if (bt.state !== "checking") return;
+          await sleep(1000);
+        }
+      };
+      paint();
+      poll();
+    },
+    wifi() {
+      const w = bt?.wifi;
+      const dev = devices?.find((d) => d.id === device);
+      const fromHint = ssid == null && Boolean(w?.ssid);
+      body.innerHTML = `<div class="setup-hero" aria-hidden="true">📶</div>
+        <h2>${esc(tr("setup.wifi_title"))}</h2>
+        <p class="muted">${esc(tr("setup.wifi_text", { name: dev?.name || device || "" }))}</p>
+        <form class="setup-wifi" autocomplete="off">
+          <label class="field"><span>${esc(tr("setup.wifi_ssid"))}</span><input name="ssid" required maxlength="32" spellcheck="false" autocapitalize="off" placeholder="${esc(tr("setup.wifi_ssid_ph"))}" value="${esc(ssid ?? w?.ssid ?? "")}"></label>
+          ${fromHint ? `<p class="muted small setup-note">${esc(tr("setup.wifi_hint_from"))}</p>` : ""}
+          <label class="field"><span>${esc(tr("setup.wifi_password"))}</span>
+            <span class="pw-row"><input name="password" type="password" maxlength="63" autocomplete="new-password" spellcheck="false" autocapitalize="off" placeholder="${esc(tr("setup.wifi_password_ph"))}">
+            <button type="button" class="icon-btn" data-act="eye" aria-pressed="false" aria-label="${esc(tr("setup.wifi_show"))}">👁</button></span></label>
+          ${w?.band === "5" ? `<div class="warn-box"><strong>${esc(tr("setup.wifi_5ghz_title"))}</strong><p>${esc(tr("setup.wifi_5ghz"))}</p></div>` : ""}
+          <p class="muted small setup-note">${esc(tr("setup.wifi_rules"))}</p>
+          <div class="danger-box"><strong>${esc(tr("common.attention"))}</strong><p>${esc(tr("setup.wifi_danger"))}</p></div>
+          <p class="muted small setup-note">🔒 ${esc(tr("setup.wifi_privacy"))}</p>
+          <label class="check"><input type="checkbox" name="ack"> <span>${esc(tr("setup.wifi_ack"))}</span></label>
+          <div class="row setup-nav">
+            <button type="button" class="btn ghost" data-act="back">← ${esc(tr("setup.back"))}</button>
+            <span class="grow"></span>
+            <button type="submit" class="btn primary" disabled>📡 ${esc(tr("setup.wifi_send"))}</button></div>
+        </form>`;
+      bindNav();
+      const form = $("form", body);
+      const send = $('[type="submit"]', form);
+      form.ack.onchange = () => (send.disabled = !form.ack.checked);
+      form.ssid.oninput = () => (ssid = form.ssid.value);
+      $('[data-act="eye"]', form).onclick = (e) => {
+        const show = form.password.type === "password";
+        form.password.type = show ? "text" : "password";
+        e.currentTarget.setAttribute("aria-pressed", String(show));
+        e.currentTarget.setAttribute("aria-label", tr(show ? "setup.wifi_hide" : "setup.wifi_show"));
+      };
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        ssid = form.ssid.value;
+        send.disabled = true;
+        try {
+          provJob = await api("setup/provision", { method: "POST", body: { device, ssid, password: form.password.value, confirm: true } });
+          form.password.value = "";
+          go("joining");
+        } catch (err) {
+          toast(err.message, "error");
+          send.disabled = !form.ack.checked;
+        }
+      };
+      setTimeout(() => (form.ssid.value ? form.password : form.ssid).focus(), 50);
+    },
+    async joining() {
+      const my = gen;
+      const ORDER = ["sending", "joining", "discovering"];
+      body.innerHTML = `<div class="pair-wait" aria-hidden="true"><span class="pair-pulse"></span><span class="pair-icon big join-icon">📡</span></div>
+        <h2 class="join-title">${esc(tr("setup.join_title"))}</h2>
+        <ol class="setup-progress">${ORDER.map((k) => `<li data-k="${k}"><span class="dot" aria-hidden="true"></span>${esc(tr(`setup.join_step.${k}`))}</li>`).join("")}</ol>
+        <p class="muted join-msg" aria-live="polite"></p>
+        <div class="row center setup-nav join-acts"><button type="button" class="btn ghost" data-act="cancel">${esc(tr("common.cancel"))}</button></div>`;
+      $('[data-act="cancel"]', body).onclick = async (e) => {
+        e.currentTarget.disabled = true;
+        $(".join-msg", body).textContent = tr("common.stopping");
+        try { if (provJob) await api(`jobs/${provJob.id}/cancel`, { method: "POST" }); } catch (err) { toast(err.message, "error"); }
+      };
+      let cur = provJob;
+      while (my === gen && cur) {
+        const at = Math.max(0, ORDER.indexOf(cur.frames?.at(-1)?.step ?? "sending"));
+        const ended = !["queued", "running"].includes(cur.state);
+        $$(".setup-progress li", body).forEach((li, i) => {
+          li.className = cur.state === "done" || i < at ? "past" : i === at ? (ended ? "bad" : "now") : "";
+        });
+        $(".join-msg", body).textContent = jobMsg(cur);
+        if (cur.state === "done") {
+          provJob = null;
+          pairAt = cur.params?.address || null;
+          await sleep(800);
+          if (my !== gen) return;
+          go("connect");
+          // Back from pairing returns to the WiFi form, not to this finished step.
+          trail.splice(trail.lastIndexOf("joining"), 1);
+          return;
+        }
+        if (ended) {
+          provJob = null;
+          $(".pair-wait", body).classList.add("ended");
+          $(".join-icon", body).textContent = cur.state === "cancelled" ? "✋" : "⚠️";
+          $(".join-title", body).textContent = tr(cur.state === "cancelled" ? "setup.join_cancelled" : "setup.join_fail_title");
+          $(".join-acts", body).innerHTML = `<button type="button" class="btn ghost" data-act="back">← ${esc(tr("setup.join_back_wifi"))}</button>
+            <button type="button" class="btn ghost" data-act="joe">${esc(tr("setup.bt_to_joe"))}</button>`;
+          bindNav();
+          $('[data-act="joe"]', body).onclick = () => go("joe");
+          return;
+        }
+        await sleep(700);
+        try { cur = await api(`jobs/${cur.id}`); } catch { /* transient */ }
+      }
+    },
+    joe() {
+      body.innerHTML = `<div class="setup-hero" aria-hidden="true">📱</div>
+        <h2>${esc(tr("setup.joe_title"))}</h2>
+        <p class="muted">${esc(tr("setup.joe_text"))}</p>
+        <ol class="setup-list">${["joe_1", "joe_2", "joe_3"].map((k) => `<li>${esc(tr(`setup.${k}`))}</li>`).join("")}</ol>
+        <p class="muted small">${esc(tr("setup.joe_note"))}</p>
+        ${nav({ next: true, nextLabel: tr("setup.joe_done") })}`;
+      bindNav(() => go("connect"));
+    },
+    connect() {
+      body.innerHTML = `<h2>${esc(tr("setup.connect_title"))}</h2><div class="setup-pair"></div>${nav()}`;
+      bindNav();
+      const backBtn = $('[data-act="back"]', body);
+      const found = pairAt;
+      pairAt = null;
+      flow = mountPairing($(".setup-pair", body), {
+        inWizard: true,
+        address: found || "",
+        autostart: Boolean(found),
+        reason: tr("setup.connect_text"),
+        // While the machine waits for OK there is no going back: Cancel first.
+        onState: (s) => backBtn?.classList.toggle("hidden", s === "wait"),
+        // Paired now: Back from the profile step skips the finished pairing.
+        onFinish: () => { go("profile"); trail.splice(trail.lastIndexOf("connect"), 1); },
+      });
+    },
+    profile() {
+      const has = S.profiles.length > 0;
+      if (has) {
+        body.innerHTML = `<div class="setup-hero" aria-hidden="true">👥</div>
+          <h2>${esc(tr("setup.profile_title"))}</h2>
+          <p class="muted">${esc(tr("setup.profiles_have", { n: S.profiles.length }))}</p>
+          <div class="setup-avatars">${S.profiles.slice(0, 8).map((p) => `<span class="avatar" style="--c:${esc(p.color)}" title="${esc(p.name)}"><span>${esc(p.emoji)}</span></span>`).join("")}</div>
+          ${nav({ next: true })}`;
+        return bindNav(() => go("done"));
+      }
+      let emoji = EMOJIS[0];
+      body.innerHTML = `<div class="setup-hero" aria-hidden="true">👋</div>
+        <h2>${esc(tr("setup.profile_title"))}</h2>
+        <p class="muted">${esc(tr("setup.profile_text"))}</p>
+        <form class="setup-profile" autocomplete="off">
+          <label class="field"><span>${esc(tr("profile.name"))}</span><input name="name" required maxlength="32" placeholder="${esc(tr("profile.name_ph"))}"></label>
+          <div class="emoji-grid">${EMOJIS.slice(0, 9).map((e) => `<button type="button" data-e="${e}" class="${e === emoji ? "on" : ""}">${e}</button>`).join("")}</div>
+          <div class="row setup-nav">
+            ${trail.length ? `<button type="button" class="btn ghost" data-act="back">← ${esc(tr("setup.back"))}</button>` : ""}
+            <button type="button" class="btn ghost" data-act="later">${esc(tr("setup.profile_later"))}</button>
+            <span class="grow"></span>
+            <button type="submit" class="btn primary">${esc(tr("profile.create"))} →</button></div>
+        </form>`;
+      bindNav();
+      const form = $("form", body);
+      $$("[data-e]", body).forEach((b) => (b.onclick = () => {
+        emoji = b.dataset.e;
+        $$("[data-e]", body).forEach((x) => x.classList.toggle("on", x === b));
+      }));
+      $('[data-act="later"]', body).onclick = () => go("done");
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          const p = await api("profiles", { method: "POST", body: { name: form.name.value, emoji, color: COLORS[0] } });
+          await loadProfiles();
+          selectProfile(p.id);
+          render();
+          go("done");
+        } catch (err) { toast(err.message, "error"); }
+      };
+      setTimeout(() => form.name.focus(), 50);
+    },
+    done() {
+      body.innerHTML = `<div class="setup-hero ok" aria-hidden="true">✅</div>
+        <h2>${esc(tr("setup.done_title"))}</h2>
+        <p class="muted">${esc(tr(sim ? "setup.done_sim" : S.meta.paired ? "setup.done_text" : "setup.done_unpaired"))}</p>
+        <div class="row center"><button type="button" class="btn primary" data-act="finish">☕ ${esc(tr("setup.done_cta"))}</button></div>`;
+      $('[data-act="finish"]', body).onclick = () => { m.close(); location.hash = "#/profile"; render(); };
+    },
+  };
+
+  function draw() {
+    drawStages();
+    steps[step]();
+    body.scrollTop = 0;
+    $(".modal", m).scrollTop = 0;
+  }
+  draw();
+  return m;
 }
 
 // ---------------------------------------------------------------------------
@@ -575,15 +1003,15 @@ function openProfileDialog(existing = null) {
   let emoji = existing?.emoji ?? EMOJIS[0];
   let color = existing?.color ?? COLORS[S.profiles.length % COLORS.length];
   const m = modal(`<form class="profile-form" autocomplete="off">
-    <h2>${existing ? "Edytuj profil" : "Nowy profil"}</h2>
+    <h2>${esc(tr(existing ? "profile.edit" : "profile.new"))}</h2>
     <div class="avatar big" style="--c:${color}"><span>${emoji}</span></div>
-    <label class="field"><span>Imię</span><input name="name" required maxlength="32" placeholder="np. Radek"></label>
-    <div class="param-head"><span>Avatar</span></div>
+    <label class="field"><span>${esc(tr("profile.name"))}</span><input name="name" required maxlength="32" placeholder="${esc(tr("profile.name_ph"))}"></label>
+    <div class="param-head"><span>${esc(tr("profile.avatar"))}</span></div>
     <div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" data-e="${e}" class="${e === emoji ? "on" : ""}">${e}</button>`).join("")}</div>
-    <div class="param-head"><span>Kolor</span></div>
+    <div class="param-head"><span>${esc(tr("profile.color"))}</span></div>
     <div class="color-grid">${COLORS.map((c) => `<button type="button" data-c="${c}" style="--c:${c}" class="${c === color ? "on" : ""}"></button>`).join("")}</div>
-    <div class="row end">${existing ? `<button type="button" class="btn danger ghost" data-act="del">Usuń profil</button>` : ""}
-      <button class="btn primary" type="submit">${existing ? "Zapisz" : "Utwórz profil"}</button></div>
+    <div class="row end">${existing ? `<button type="button" class="btn danger ghost" data-act="del">${esc(tr("profile.delete"))}</button>` : ""}
+      <button class="btn primary" type="submit">${esc(tr(existing ? "common.save" : "profile.create"))}</button></div>
   </form>`);
   const form = $("form", m);
   form.name.value = existing?.name ?? "";
@@ -598,7 +1026,7 @@ function openProfileDialog(existing = null) {
     $$("[data-c]", m).forEach((x) => x.classList.toggle("on", x === b));
   }));
   $('[data-act="del"]', m)?.addEventListener("click", async () => {
-    if (!confirm(`Usunąć profil ${existing.name} razem z zapisanymi kawami?`)) return;
+    if (!confirm(tr("profile.delete_confirm", { name: existing.name }))) return;
     await api(`profiles/${existing.id}`, { method: "DELETE" });
     if (S.profileId === existing.id) selectProfile(null);
     m.close(); await loadProfiles(); render();
@@ -628,24 +1056,21 @@ function selectProfile(id) {
 // views
 // ---------------------------------------------------------------------------
 const VIEWS = {
-  profile: { title: "Moje kawy", icon: "☕", render: viewProfile },
-  menu: { title: "Menu", icon: "📋", render: viewMenu },
-  machine: { title: "Ekspres", icon: "📊", render: viewMachine },
-  stats: { title: "Statystyki", icon: "📈", render: viewStats },
-  care: { title: "Konserwacja", icon: "🧽", render: viewCare },
-  settings: { title: "Ustawienia", icon: "⚙️", render: viewSettings },
-  advanced: { title: "Wszystkie funkcje", icon: "🧪", render: viewAdvanced },
+  profile: { icon: "☕", render: viewProfile },
+  menu: { icon: "📋", render: viewMenu },
+  machine: { icon: "📊", render: viewMachine },
+  stats: { icon: "📈", render: viewStats },
+  care: { icon: "🧽", render: viewCare },
+  settings: { icon: "⚙️", render: viewSettings },
+  advanced: { icon: "🧪", render: viewAdvanced },
 };
+// Titles follow the panel language, so they are read at render time.
+Object.entries(VIEWS).forEach(([k, v]) => Object.defineProperty(v, "title", { get: () => tr(`view.${k}`) }));
 // Phones and tablets: these sit in the bottom bar, the rest behind "Więcej".
 const TABS = ["profile", "menu", "machine", "stats"];
 const MORE = ["care", "settings", "advanced"];
 
-// Polish plural of "kawa": 1 kawa, 2–4 kawy (but 12–14 kaw), 5+ kaw.
-function coffeesWord(n) {
-  if (n === 1) return "kawa";
-  const d = n % 10, t = n % 100;
-  return d >= 2 && d <= 4 && !(t >= 12 && t <= 14) ? "kawy" : "kaw";
-}
+const coffees = (n) => tr("count.coffees", { n });
 
 const brewDrink = (p, d) =>
   brew({ product: d.product, params: d.params, preselections: d.preselections, title: d.title, profile_id: p.id, drink_id: d.id });
@@ -657,17 +1082,17 @@ const drinkPayload = (d, title = d.title) => ({
 function viewProfile(el) {
   if (!S.profiles.length || !profile()) {
     el.innerHTML = `<section class="hero">
-        <div class="hero-text"><h1>Kto dziś pije kawę?</h1>
-        <p class="muted wide-only">Każdy domownik ma własny profil z ulubionymi napojami skonfigurowanymi pod siebie — moc, ilość, temperatura i pianka.</p>
-        <p class="muted narrow-only">Wybierz swój profil.</p></div>
+        <div class="hero-text"><h1>${esc(tr("home.who"))}</h1>
+        <p class="muted wide-only">${esc(tr("home.intro"))}</p>
+        <p class="muted narrow-only">${esc(tr("home.pick"))}</p></div>
         <div class="hero-art">${drinkSVG("latte_macchiato", S.products.latte_macchiato)}</div>
       </section>
       <div class="profile-grid">
         ${S.profiles.map((p) => `<button class="profile-card" data-id="${p.id}" style="--c:${esc(p.color)}">
             <div class="avatar"><span>${esc(p.emoji)}</span></div><strong>${esc(p.name)}</strong>
-            <span class="muted small wide-only">${p.drinks.length} ${coffeesWord(p.drinks.length)} · ${p.brews ?? 0} zaparzeń</span>
-            <span class="muted small narrow-only">${p.drinks.length} ${coffeesWord(p.drinks.length)}</span></button>`).join("")}
-        <button class="profile-card add" data-act="new"><div class="avatar"><span>＋</span></div><strong>Nowy profil</strong></button>
+            <span class="muted small wide-only">${esc(coffees(p.drinks.length))} · ${esc(tr("count.brews", { n: p.brews ?? 0 }))}</span>
+            <span class="muted small narrow-only">${esc(coffees(p.drinks.length))}</span></button>`).join("")}
+        <button class="profile-card add" data-act="new"><div class="avatar"><span>＋</span></div><strong>${esc(tr("profile.new"))}</strong></button>
       </div>`;
     $$(".profile-card[data-id]", el).forEach((b) => (b.onclick = () => { selectProfile(b.dataset.id); render(); }));
     $('[data-act="new"]', el).onclick = () => openProfileDialog();
@@ -677,18 +1102,18 @@ function viewProfile(el) {
   const last = p.drinks.filter((d) => d.last_brewed).sort((a, b) => b.last_brewed - a.last_brewed)[0];
   el.innerHTML = `<section class="profile-head" style="--c:${esc(p.color)}">
       <div class="avatar big"><span>${esc(p.emoji)}</span></div>
-      <div class="ph-text"><h1>Cześć, ${esc(p.name)}!</h1>
-      <p class="muted">${p.drinks.length ? `${p.drinks.length} ${coffeesWord(p.drinks.length)} · zaparzono ${p.brews ?? 0}×` : "Dodaj swoją pierwszą kawę — dopasuj ją dokładnie pod siebie."}</p></div>
+      <div class="ph-text"><h1>${esc(tr("profile.hello", { name: p.name }))}</h1>
+      <p class="muted">${esc(p.drinks.length ? tr("profile.summary", { coffees: coffees(p.drinks.length), n: p.brews ?? 0 }) : tr("profile.empty"))}</p></div>
       <div class="row end ph-actions">
-        <button class="btn ghost" data-act="edit" aria-label="Edytuj profil">✏️<span> Profil</span></button>
-        <button class="btn ghost" data-act="switch" aria-label="Zmień profil">👥<span> Zmień</span></button>
-        <button class="btn primary ph-add" data-act="add">＋ Nowa kawa</button>
+        <button class="btn ghost" data-act="edit" aria-label="${esc(tr("profile.edit"))}">✏️<span> ${esc(tr("profile.edit_btn"))}</span></button>
+        <button class="btn ghost" data-act="switch" aria-label="${esc(tr("profile.switch_aria"))}">👥<span> ${esc(tr("profile.switch_btn"))}</span></button>
+        <button class="btn primary ph-add" data-act="add">＋ ${esc(tr("editor.new_title"))}</button>
       </div>
     </section>
     ${last ? `<div class="again">
       <div class="again-art">${drinkSVG(last.product, S.products[last.product], last.params, { preselections: last.preselections, animate: false })}</div>
-      <p><span class="muted small">Ostatnio · ${esc(whenLabel(last.last_brewed))}</span><strong>${esc(last.title)}</strong></p>
-      <button class="btn primary" data-act="again">☕ Powtórz</button></div>` : ""}
+      <p><span class="muted small">${esc(tr("profile.last", { when: whenLabel(last.last_brewed) }))}</span><strong>${esc(last.title)}</strong></p>
+      <button class="btn primary" data-act="again">☕ ${esc(tr("profile.again"))}</button></div>` : ""}
     <div class="drink-grid">
       ${p.drinks.map((d, i) => `<article class="drink-card" style="--i:${i}" data-id="${d.id}">
           <div class="drink-art">${drinkSVG(d.product, S.products[d.product], d.params, { preselections: d.preselections })}</div>
@@ -699,11 +1124,11 @@ function viewProfile(el) {
             <div class="chips wide-only">${paramSummary(d.product, d.params, d.preselections)}</div>
             <p class="drink-sum narrow-only">${esc(paramShort(d.product, d.params))}</p>
             <div class="drink-actions">
-              <button class="btn primary brew-btn" data-act="brew">☕ Parz</button>
-              <button class="icon-btn" data-act="more" aria-label="Więcej opcji: ${esc(d.title)}" title="Więcej opcji">⋯</button>
+              <button class="btn primary brew-btn" data-act="brew">☕ ${esc(tr("drink.brew"))}</button>
+              <button class="icon-btn" data-act="more" aria-label="${esc(tr("drink.more_aria", { title: d.title }))}" title="${esc(tr("drink.more"))}">⋯</button>
             </div>
           </div></article>`).join("")}
-      <button class="drink-card add" data-act="add"><span class="plus">＋</span><strong>Dodaj kawę</strong><span class="muted small wide-only">Wybierz napój i skonfiguruj</span></button>
+      <button class="drink-card add" data-act="add"><span class="plus">＋</span><strong>${esc(tr("profile.add_card"))}</strong><span class="muted small wide-only">${esc(tr("profile.add_card_sub"))}</span></button>
     </div>`;
   $$('[data-act="add"]', el).forEach((b) => (b.onclick = () => openEditor()));
   $('.profile-head [data-act="edit"]', el).onclick = () => openProfileDialog(p);
@@ -725,35 +1150,35 @@ function drinkMenu(p, d) {
     title: d.title,
     sub: esc(drinkLabel(d.product)),
     items: [
-      { icon: "✏️", label: "Edytuj", run: () => openEditor({ drink: d }) },
-      { icon: "⧉", label: "Duplikuj", run: () => duplicateDrink(p, d) },
-      others.length && { icon: "👥", label: "Kopiuj do innego profilu", run: () => copyDrinkTo(p, d, others) },
-      idx > 0 && { icon: "↑", label: "Przesuń wcześniej", run: () => moveDrink(p, idx, idx - 1) },
-      idx < p.drinks.length - 1 && { icon: "↓", label: "Przesuń dalej", run: () => moveDrink(p, idx, idx + 1) },
-      { icon: "🔗", label: "Link do skrótu", run: () => openShortcut(p, d) },
-      { icon: "🗑", label: "Usuń", danger: true, run: () => deleteDrink(p, d) },
+      { icon: "✏️", label: tr("dm.edit"), run: () => openEditor({ drink: d }) },
+      { icon: "⧉", label: tr("dm.duplicate"), run: () => duplicateDrink(p, d) },
+      others.length && { icon: "👥", label: tr("dm.copy_to"), run: () => copyDrinkTo(p, d, others) },
+      idx > 0 && { icon: "↑", label: tr("dm.earlier"), run: () => moveDrink(p, idx, idx - 1) },
+      idx < p.drinks.length - 1 && { icon: "↓", label: tr("dm.later"), run: () => moveDrink(p, idx, idx + 1) },
+      { icon: "🔗", label: tr("dm.shortcut"), run: () => openShortcut(p, d) },
+      { icon: "🗑", label: tr("dm.delete"), danger: true, run: () => deleteDrink(p, d) },
     ],
   });
 }
 
 async function duplicateDrink(p, d) {
   try {
-    await api(`profiles/${p.id}/drinks`, { method: "POST", body: drinkPayload(d, `${d.title} (kopia)`.slice(0, 40)) });
-    toast(`Dodano kopię „${d.title}”`, "ok");
+    await api(`profiles/${p.id}/drinks`, { method: "POST", body: drinkPayload(d, tr("dm.copy_suffix", { title: d.title }).slice(0, 40)) });
+    toast(tr("dm.duplicated", { title: d.title }), "ok");
     await loadProfiles(); render();
   } catch (e) { toast(e.message, "error"); }
 }
 
 function copyDrinkTo(p, d, others) {
   actionSheet({
-    title: `Kopiuj „${d.title}” do…`,
+    title: tr("dm.copy_title", { title: d.title }),
     items: others.map((o) => ({
       icon: esc(o.emoji),
       label: o.name,
       run: async () => {
         try {
           await api(`profiles/${o.id}/drinks`, { method: "POST", body: drinkPayload(d) });
-          toast(`Skopiowano do profilu ${o.name}`, "ok");
+          toast(tr("dm.copied", { name: o.name }), "ok");
           await loadProfiles(); render();
         } catch (e) { toast(e.message, "error"); }
       },
@@ -775,7 +1200,7 @@ function moveDrink(p, from, to) {
 }
 
 async function deleteDrink(p, d) {
-  if (!confirm(`Usunąć „${d.title}”?`)) return;
+  if (!confirm(tr("dm.delete_confirm", { title: d.title }))) return;
   try {
     await api(`profiles/${p.id}/drinks/${d.id}`, { method: "DELETE" });
     await loadProfiles(); render();
@@ -808,14 +1233,13 @@ function openShortcut(p, d) {
   const url = `${location.origin}/#/brew/${p.id}/${d.id}`;
   const m = modal(`<div class="shortcut">
       <div class="confirm-icon" aria-hidden="true">🔗</div>
-      <h2>Link do „${esc(d.title)}”</h2>
-      <p class="muted">Otwiera panel od razu na potwierdzeniu tej kawy w profilu ${esc(p.emoji)} ${esc(p.name)}.
-        Bez potwierdzenia nic się nie zaparzy.</p>
-      <div class="row"><input class="search grow" readonly value="${esc(url)}" aria-label="Link do skrótu"><button class="btn primary" data-act="copy">Kopiuj</button></div>
+      <h2>${esc(tr("sc.title", { title: d.title }))}</h2>
+      <p class="muted">${esc(tr("sc.text", { who: `${p.emoji} ${p.name}` }))}</p>
+      <div class="row"><input class="search grow" readonly value="${esc(url)}" aria-label="${esc(tr("dm.shortcut"))}"><button class="btn primary" data-act="copy">${esc(tr("sc.copy"))}</button></div>
       <ul class="tips muted small">
-        <li><b>iPhone:</b> aplikacja Skróty → nowy skrót → „Otwórz adresy URL” z tym linkiem → „Dodaj do ekranu początkowego”.</li>
-        <li><b>Naklejka NFC:</b> zapisz link na naklejce (np. aplikacją NFC Tools) i przyklej ją przy ekspresie.</li>
-        <li>Link zawiera adres tego komputera. Jeśli zmieni się jego IP, utwórz link ponownie.</li>
+        <li><b>${esc(tr("sc.tip_iphone_label"))}</b> ${esc(tr("sc.tip_iphone"))}</li>
+        <li><b>${esc(tr("sc.tip_nfc_label"))}</b> ${esc(tr("sc.tip_nfc"))}</li>
+        <li>${esc(tr("sc.tip_ip"))}</li>
       </ul></div>`);
   const input = $("input", m);
   $('[data-act="copy"]', m).onclick = async () => {
@@ -826,16 +1250,16 @@ function openShortcut(p, d) {
       input.select();
       document.execCommand("copy");
     }
-    toast("Skopiowano link", "ok");
+    toast(tr("sc.copied"), "ok");
   };
 }
 
 function viewStats(el) {
   const range = store.get("jura.statsRange", "30");
-  el.innerHTML = `<section class="section-head row"><div><h1>Statystyki</h1>
-      <p class="muted">Kawy zaparzone z tego panelu: kto, co i kiedy. Liczniki samego ekspresu są w zakładce „Ekspres”.</p></div>
-      <div class="seg range" role="group" aria-label="Zakres">${[["7", "7 dni"], ["30", "30 dni"], ["all", "Wszystko"]]
-        .map(([k, l]) => `<button type="button" data-range="${k}" class="${k === range ? "on" : ""}" aria-pressed="${k === range}">${l}</button>`).join("")}</div></section>
+  el.innerHTML = `<section class="section-head row"><div><h1>${esc(tr("view.stats"))}</h1>
+      <p class="muted">${esc(tr("stats.intro"))}</p></div>
+      <div class="seg range" role="group" aria-label="${esc(tr("stats.range"))}">${[["7", tr("stats.days", { n: 7 })], ["30", tr("stats.days", { n: 30 })], ["all", tr("stats.all")]]
+        .map(([k, l]) => `<button type="button" data-range="${k}" class="${k === range ? "on" : ""}" aria-pressed="${k === range}">${esc(l)}</button>`).join("")}</div></section>
     <div class="stats"><div class="skeleton tall"></div></div>`;
   $$("[data-range]", el).forEach((b) => (b.onclick = () => { store.set("jura.statsRange", b.dataset.range); viewStats(el); }));
   api("history")
@@ -848,8 +1272,8 @@ function drawStats(box, entries, range) {
   const done = entries.filter((e) => e.state === "done");
   if (!done.length) {
     box.innerHTML = `<article class="panel empty"><div class="confirm-icon" aria-hidden="true">📈</div>
-      <h3>Jeszcze nic tu nie ma</h3><p class="muted">Statystyki pojawią się po pierwszej kawie zaparzonej z panelu.</p>
-      <a class="btn primary" href="#/profile">☕ Do moich kaw</a></article>`;
+      <h3>${esc(tr("stats.empty_title"))}</h3><p class="muted">${esc(tr("stats.empty_text"))}</p>
+      <a class="btn primary" href="#/profile">☕ ${esc(tr("stats.to_coffees"))}</a></article>`;
     return;
   }
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
@@ -858,10 +1282,10 @@ function drawStats(box, entries, range) {
   const failed = entries.filter((e) => e.ts >= since && e.state !== "done").length;
   const count = (from) => done.filter((e) => e.ts >= from).length;
   const kpis = [
-    [count(startOfDay.getTime() / 1000), "dziś"],
-    [count(now - 7 * 86400), "7 dni"],
-    [count(now - 30 * 86400), "30 dni"],
-    [done.length, "łącznie"],
+    [count(startOfDay.getTime() / 1000), tr("stats.today")],
+    [count(now - 7 * 86400), tr("stats.days", { n: 7 })],
+    [count(now - 30 * 86400), tr("stats.days", { n: 30 })],
+    [done.length, tr("stats.total")],
   ];
 
   // Who drinks how much: current profile data when it still exists, else the snapshot.
@@ -870,7 +1294,7 @@ function drawStats(box, entries, range) {
     const key = e.profile_id || "guest";
     const cur = S.profiles.find((x) => x.id === e.profile_id);
     const row = people.get(key) || {
-      name: cur?.name ?? e.profile_name ?? "Bez profilu",
+      name: cur?.name ?? e.profile_name ?? tr("stats.no_profile"),
       emoji: cur?.emoji ?? e.profile_emoji ?? "👤",
       color: cur?.color ?? e.profile_color ?? "#7c6a5e",
       n: 0,
@@ -902,39 +1326,40 @@ function drawStats(box, entries, range) {
   const STATE_ICON = { done: "✅", cancelled: "⏹", error: "⚠️" };
   const recent = entries.slice(-12).reverse();
 
-  box.innerHTML = `<div class="kpis">${kpis.map(([n, l], i) => `<div class="kpi" style="--i:${i}"><strong>${n}</strong><span>${l}</span></div>`).join("")}</div>
+  const none = `<p class="muted small">${esc(tr("stats.none"))}</p>`;
+  box.innerHTML = `<div class="kpis">${kpis.map(([n, l], i) => `<div class="kpi" style="--i:${i}"><strong>${n}</strong><span>${esc(l)}</span></div>`).join("")}</div>
     <div class="dash">
-      <article class="panel"><h3>Kto ile pije</h3><div class="bars people">${inRange.length
+      <article class="panel"><h3>${esc(tr("stats.who"))}</h3><div class="bars people">${inRange.length
         ? bars(peopleRows, (r) => `<span class="who-cell"><span class="avatar xs" style="--c:${esc(r.color)}"><span>${esc(r.emoji)}</span></span>${esc(r.name)}</span>`)
-        : `<p class="muted small">Brak kaw w tym okresie.</p>`}</div></article>
-      <article class="panel span2"><h3>Ulubione kawy</h3><div class="bars">${inRange.length
+        : none}</div></article>
+      <article class="panel span2"><h3>${esc(tr("stats.top"))}</h3><div class="bars">${inRange.length
         ? bars(topDrinks, (r) => `<span title="${esc(drinkLabel(r.product))}">${esc(r.title)} <span class="muted">${[...r.who].map(esc).join("")}</span></span>`)
-        : `<p class="muted small">Brak kaw w tym okresie.</p>`}</div></article>
-      <article class="panel span2"><h3>Godziny parzenia</h3>
-        <p class="muted small">${inRange.length ? `Najwięcej kaw około ${peak}:00.` : "Brak kaw w tym okresie."}${failed ? ` Przerwane lub nieudane: ${failed}.` : ""}</p>
-        <div class="hours" role="img" aria-label="Liczba kaw w każdej godzinie doby">${hours.map((n, h) => `<i style="--h:${(n / maxHour) * 100}%" class="${n ? "" : "zero"}" title="${h}:00 · ${n} ${coffeesWord(n)}"></i>`).join("")}</div>
+        : none}</div></article>
+      <article class="panel span2"><h3>${esc(tr("stats.hours"))}</h3>
+        <p class="muted small">${esc(inRange.length ? tr("stats.peak", { h: peak }) : tr("stats.none"))}${failed ? ` ${esc(tr("stats.failed", { n: failed }))}` : ""}</p>
+        <div class="hours" role="img" aria-label="${esc(tr("stats.hours_aria"))}">${hours.map((n, h) => `<i style="--h:${(n / maxHour) * 100}%" class="${n ? "" : "zero"}" title="${h}:00 · ${esc(coffees(n))}"></i>`).join("")}</div>
         <div class="hours-axis" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></article>
-      <article class="panel"><h3>Ostatnie parzenia</h3><ul class="recent">${recent.map((e) => {
+      <article class="panel"><h3>${esc(tr("stats.recent"))}</h3><ul class="recent">${recent.map((e) => {
         const cur = S.profiles.find((x) => x.id === e.profile_id);
         return `<li><span class="avatar xs" style="--c:${esc(cur?.color ?? e.profile_color ?? "#7c6a5e")}"><span>${esc(cur?.emoji ?? e.profile_emoji ?? "👤")}</span></span>
           <span class="grow"><strong>${esc(e.title)}</strong><span class="muted small">${esc(whenLabel(e.ts))}</span></span>
-          <span title="${{ done: "Gotowe", cancelled: "Przerwane", error: "Błąd" }[e.state] ?? esc(e.state)}">${STATE_ICON[e.state] ?? "•"}</span></li>`;
+          <span title="${esc(STATE_ICON[e.state] ? tr(`stats.state.${e.state}`) : e.state)}">${STATE_ICON[e.state] ?? "•"}</span></li>`;
       }).join("")}</ul></article>
     </div>`;
 }
 
 function viewMenu(el) {
-  el.innerHTML = `<section class="section-head"><h1>Menu ekspresu</h1>
-    <p class="muted">Wszystkie napoje dostępne w Twojej Jurze ${esc(S.meta.machine_type)}. Parz z ustawieniami domyślnymi albo dostosuj i zapisz do profilu.</p></section>
+  el.innerHTML = `<section class="section-head"><h1>${esc(tr("menu.title"))}</h1>
+    <p class="muted">${esc(tr("menu.intro", { model: S.meta.machine_type }))}</p></section>
     <div class="menu-grid">${Object.keys(S.products).map((n, i) => {
       const prod = S.products[n];
       return `<article class="menu-card" style="--i:${i}" data-p="${n}">
         <div class="drink-art">${drinkSVG(n, prod, {})}</div>
-        <span class="kicker">${esc(DRINKS[n]?.tag ?? "")}</span>
+        <span class="kicker">${esc(drinkTag(n))}</span>
         <h3>${esc(drinkLabel(n))}</h3>
         <div class="row center">
-          <button class="btn primary" data-act="brew">☕ Parz</button>
-          <button class="btn ghost" data-act="custom">🎛 Dostosuj</button>
+          <button class="btn primary" data-act="brew">☕ ${esc(tr("drink.brew"))}</button>
+          <button class="btn ghost" data-act="custom">🎛 ${esc(tr("menu.custom"))}</button>
         </div></article>`;
     }).join("")}</div>`;
   $$(".menu-card", el).forEach((c) => {
@@ -954,29 +1379,31 @@ function ringSvg(pct, label, sub) {
 }
 
 async function viewMachine(el) {
-  if (!S.meta.paired) return unpairedView(el, "Stan ekspresu", "Stan, komunikaty i liczniki pojawią się po sparowaniu.");
+  if (!S.meta.paired) return unpairedView(el, tr("machine.title"), tr("machine.unpaired"));
   const d = S.meta.device || {};
-  el.innerHTML = `<section class="section-head row"><div><h1>Stan ekspresu</h1>
-      <p class="muted">${esc(d.name ? `„${d.name}” · ` : "")}${esc(S.meta.address)} · ${esc(S.meta.machine_type)}${d.fw ? ` · ${esc(d.fw)}` : ""}</p></div>
-      <div class="row end grow"><button class="btn ghost" data-act="refresh">↻ Odśwież</button></div></section>
+  const name = deviceName();
+  const h3 = (k) => `<h3>${esc(tr(k))}</h3>`;
+  el.innerHTML = `<section class="section-head row"><div><h1>${esc(tr("machine.title"))}</h1>
+      <p class="muted">${esc(name ? `${tr("common.quoted", { text: name })} · ` : "")}${esc(S.meta.address)} · ${esc(S.meta.machine_type)}${d.fw ? ` · ${esc(d.fw)}` : ""}</p></div>
+      <div class="row end grow"><button class="btn ghost" data-act="refresh">↻ ${esc(tr("machine.refresh"))}</button></div></section>
     <div class="dash">
-      <article class="panel span3"><h3>Komunikaty</h3><div class="alerts"><div class="skeleton"></div></div></article>
-      <article class="panel span2"><h3>Konserwacja — zużycie</h3><div class="gauges"><div class="skeleton"></div></div></article>
-      <article class="panel"><h3>Szybkie akcje</h3><div class="quick">
-        <p class="muted small quick-label">Panel ekspresu</p>
-        <div class="quick-pair" role="group" aria-label="Panel ekspresu">
-          <button class="btn ghost" data-cmd="lock">🔒 Zablokuj</button>
-          <button class="btn ghost" data-cmd="unlock">🔓 Odblokuj</button>
+      <article class="panel span3">${h3("machine.alerts")}<div class="alerts"><div class="skeleton"></div></div></article>
+      <article class="panel span2">${h3("machine.wear")}<div class="gauges"><div class="skeleton"></div></div></article>
+      <article class="panel">${h3("machine.quick")}<div class="quick">
+        <p class="muted small quick-label">${esc(tr("machine.panel"))}</p>
+        <div class="quick-pair" role="group" aria-label="${esc(tr("machine.panel"))}">
+          <button class="btn ghost" data-cmd="lock">🔒 ${esc(tr("machine.lock"))}</button>
+          <button class="btn ghost" data-cmd="unlock">🔓 ${esc(tr("machine.unlock"))}</button>
         </div>
-        <button class="btn ghost" data-cmd="cancel">⏹ Przerwij bieżący krok</button>
-        <button class="btn ghost" data-cmd="restart">🔄 Restart modułu WiFi</button>
-        <button class="btn ghost" data-cmd="power-off">⏻ Tryb czuwania</button>
+        <button class="btn ghost" data-cmd="cancel">⏹ ${esc(tr("machine.cancel_step"))}</button>
+        <button class="btn ghost" data-cmd="restart">🔄 ${esc(tr("machine.restart"))}</button>
+        <button class="btn ghost" data-cmd="power-off">⏻ ${esc(tr("machine.standby"))}</button>
       </div></article>
-      <article class="panel span2"><h3>Statystyki napojów</h3><div class="bars"><div class="skeleton"></div></div></article>
-      <article class="panel"><h3>Liczniki serwisowe</h3><div class="counters"><div class="skeleton"></div></div></article>
-      <article class="panel span3"><h3>Urządzenie</h3><dl class="kv">
-        ${Object.entries({ Nazwa: d.name, Firmware: d.fw, Sprzęt: d.hw, Artykuł: d.article, "Nr maszyny": d.machine_number, Produkcja: d.production, Profil: S.meta.machine_type, Tryb: S.meta.mode === "simulator" ? "SYMULATOR" : "prawdziwy ekspres" })
-          .filter(([, v]) => v != null && v !== "").map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
+      <article class="panel span2">${h3("machine.drink_stats")}<div class="bars"><div class="skeleton"></div></div></article>
+      <article class="panel">${h3("machine.counters")}<div class="counters"><div class="skeleton"></div></div></article>
+      <article class="panel span3">${h3("machine.device")}<dl class="kv">
+        ${[["dev.name", name], ["dev.fw", d.fw], ["dev.hw", d.hw], ["dev.article", d.article], ["dev.number", d.machine_number], ["dev.production", d.production], ["dev.profile", S.meta.machine_type], ["dev.mode", tr(S.meta.mode === "simulator" ? "dev.mode_sim" : "dev.mode_real")]]
+          .filter(([, v]) => v != null && v !== "").map(([k, v]) => `<dt>${esc(tr(k))}</dt><dd>${esc(v)}</dd>`).join("")}
       </dl></article>
     </div>`;
   $('[data-act="refresh"]', el).onclick = () => viewMachine(el);
@@ -989,18 +1416,15 @@ async function viewMachine(el) {
     rememberStatus(st);
     $(".alerts", el).innerHTML = st.active_alerts.length
       ? st.active_alerts.map((a) => `<div class="alert ${ALERT_LEVEL(a)}"><span class="dot"></span>${esc(t.alert(a))}
-          ${st.alert_processes?.[a] ? `<button class="btn tiny" data-proc="${esc(st.alert_processes[a])}">Uruchom ${esc(t.process(st.alert_processes[a])[0].toLowerCase())}</button>` : ""}</div>`).join("")
-      : `<div class="alert ok"><span class="dot"></span>Brak komunikatów</div>`;
+          ${st.alert_processes?.[a] ? `<button class="btn tiny" data-proc="${esc(st.alert_processes[a])}">${esc(tr("machine.run_process", { process: processName(st.alert_processes[a]) }))}</button>` : ""}</div>`).join("")
+      : `<div class="alert ok"><span class="dot"></span>${esc(tr("machine.no_alerts"))}</div>`;
     $$("[data-proc]", el).forEach((b) => (b.onclick = () => { location.hash = "#/care"; }));
     const mp = info.maintenance_percent;
-    $(".gauges", el).innerHTML = [
-      ["cleaning", "Czyszczenie"], ["filter_change", "Filtr"], ["descale", "Odkamienianie"],
-    ].map(([k, label]) => ringSvg(mp[k], label, mp[k] > 100 ? "nie dotyczy (np. aktywny filtr)" : "")).join("");
+    $(".gauges", el).innerHTML = ["cleaning", "filter_change", "descale"]
+      .map((k) => ringSvg(mp[k], tr(`gauge.${k}`), mp[k] > 100 ? tr("gauge.na") : "")).join("");
     const mc = info.maintenance_counters;
-    $(".counters", el).innerHTML = `<dl class="kv">${[
-      ["cleaning", "Czyszczenia"], ["filter_change", "Wymiany filtra"], ["descale", "Odkamieniania"],
-      ["cappu_rinse", "Płukania mleka"], ["coffee_rinse", "Płukania kawy"], ["cappu_clean", "Czyszczenia mleka"],
-    ].map(([k, l]) => `<dt>${l}</dt><dd>${mc[k] ?? "—"}</dd>`).join("")}</dl>`;
+    $(".counters", el).innerHTML = `<dl class="kv">${["cleaning", "filter_change", "descale", "cappu_rinse", "coffee_rinse", "cappu_clean"]
+      .map((k) => `<dt>${esc(tr(`counter.${k}`))}</dt><dd>${mc[k] ?? "—"}</dd>`).join("")}</dl>`;
   } catch (e) {
     $(".alerts", el).innerHTML = `<div class="alert bad"><span class="dot"></span>${esc(e.message)}</div>`;
     $(".gauges", el).innerHTML = $(".counters", el).innerHTML = "";
@@ -1009,12 +1433,15 @@ async function viewMachine(el) {
     const br = (await api("read/brews")).value;
     const rows = Object.entries(br.by_name).filter(([n]) => S.products[n] || br.by_name[n] > 0).sort((a, b) => b[1] - a[1]);
     const max = Math.max(1, ...rows.map(([, v]) => v));
-    $(".bars", el).innerHTML = `<p class="big-num">${br.total}<span class="muted small"> napojów łącznie</span></p>` +
+    $(".bars", el).innerHTML = `<p class="big-num">${br.total}<span class="muted small"> ${esc(tr("machine.total"))}</span></p>` +
       rows.map(([n, v], i) => `<div class="bar" style="--w:${(v / max) * 100}%;--i:${i}"><span>${esc(drinkLabel(n))}</span><div><i></i></div><b>${v}</b></div>`).join("");
   } catch (e) {
     $(".bars", el).innerHTML = `<p class="muted">${esc(e.message)}</p>`;
   }
 }
+
+// "Uruchom czyszczenie" / "Start cleaning", but German nouns keep their capital: "Reinigung starten".
+const processName = (p) => (getLang() === "de" ? t.process(p)[0] : t.process(p)[0].toLowerCase());
 
 const PROCESS_COMMAND = {
   cleaning: "clean", descale: "descale", filter_change: "filter-change",
@@ -1027,22 +1454,22 @@ function unpairedView(el, title, text) {
 }
 
 function viewCare(el) {
-  if (!S.meta.paired) return unpairedView(el, "Konserwacja", "Procesy konserwacji uruchomisz po sparowaniu z ekspresem.");
+  if (!S.meta.paired) return unpairedView(el, tr("view.care"), tr("care.unpaired"));
   if (!S.info) api("read/info").then((r) => { S.info = r.value; rememberStatus(r.value.status); if (location.hash.startsWith("#/care")) viewCare(el); }).catch(() => {});
-  el.innerHTML = `<section class="section-head"><h1>Konserwacja</h1>
-    <p class="muted">Procesy uruchamiane zdalnie. Każdy wymaga potwierdzenia i Twojej obecności przy ekspresie (tabletki, odkamieniacz, pojemnik na wodę). Po starcie panel prowadzi krok po kroku.</p></section>
+  el.innerHTML = `<section class="section-head"><h1>${esc(tr("view.care"))}</h1>
+    <p class="muted">${esc(tr("care.intro"))}</p></section>
     <div class="care-grid">${S.meta.processes.map((p, i) => {
       const [name, desc, icon] = t.process(p);
       const alerting = S.info?.status?.alert_processes && Object.values(S.info.status.alert_processes).includes(p);
       return `<article class="care-card ${alerting ? "alerting" : ""}" style="--i:${i}" data-p="${p}">
         <div class="care-icon">${icon}</div><h3>${esc(name)}</h3><p class="muted small">${esc(desc)}</p>
-        ${alerting ? `<span class="badge warn">Ekspres o to prosi</span>` : ""}
-        <button class="btn primary" data-act="start">Uruchom</button></article>`;
+        ${alerting ? `<span class="badge warn">${esc(tr("care.asks"))}</span>` : ""}
+        <button class="btn primary" data-act="start">${esc(tr("common.run"))}</button></article>`;
     }).join("")}</div>
     <article class="panel pair-cta"><div class="pair-icon" aria-hidden="true">👀</div>
-      <div class="grow"><h3>Proces już trwa? <span class="badge exp">eksperymentalne</span></h3>
-      <p class="muted small">Jeśli proces uruchomiono na ekspresie albo zamknięto okno kreatora, panel może go dalej śledzić i potwierdzać kroki.</p></div>
-      <button class="btn ghost" data-act="watch">👀 Śledź trwający proces</button></article>`;
+      <div class="grow"><h3>${esc(tr("care.running_title"))} ${expBadge()}</h3>
+      <p class="muted small">${esc(tr("care.running_text"))}</p></div>
+      <button class="btn ghost" data-act="watch">👀 ${esc(tr("care.watch"))}</button></article>`;
   $$(".care-card", el).forEach((c) => {
     $('[data-act="start"]', c).onclick = async () => {
       const p = c.dataset.p;
@@ -1059,23 +1486,23 @@ function viewCare(el) {
  * interactive steps were reverse-engineered and tested on the simulator only.
  */
 function processWizard(proc) {
-  const [name, , icon] = proc ? t.process(proc) : ["Trwający proces", "", "⚙️"];
+  const [name, , icon] = proc ? t.process(proc) : [tr("wizard.running"), "", "⚙️"];
   let open = true;
   let last = null;
   let steps = 0;
   const m = modal(`<div class="wizard">
       <div class="care-icon wiz-icon" aria-hidden="true">${icon}</div>
-      <h2>${esc(name)} <span class="badge exp">eksperymentalne</span></h2>
-      <p class="wiz-step" aria-live="polite">Czekam na stan ekspresu…</p>
+      <h2>${esc(name)} ${expBadge()}</h2>
+      <p class="wiz-step" aria-live="polite">${esc(tr("wizard.waiting"))}</p>
       <div class="wiz-bar"><i></i></div>
-      <p class="muted small wiz-hint">Ten sam krok pokazuje wyświetlacz ekspresu. Zamknięcie okna nie przerywa procesu.</p>
+      <p class="muted small wiz-hint">${esc(tr("wizard.hint"))}</p>
       <div class="brew-log wiz-log"></div>
       <div class="row center wrap wiz-actions">
-        <button class="btn primary hidden" data-act="accept">✅ Zrobione, dalej</button>
-        <button class="btn ghost" data-act="next">⏭ Następny krok</button>
-        <button class="btn danger ghost" data-act="cancel">⏹ Przerwij</button>
+        <button class="btn primary hidden" data-act="accept">✅ ${esc(tr("wizard.accept"))}</button>
+        <button class="btn ghost" data-act="next">⏭ ${esc(tr("wizard.next"))}</button>
+        <button class="btn danger ghost" data-act="cancel">⏹ ${esc(tr("common.stop"))}</button>
       </div>
-      <button class="btn tiny ghost wiz-skip" data-act="skip">⏩ Pomiń krok quality assistant</button>
+      <button class="btn tiny ghost wiz-skip" data-act="skip">⏩ ${esc(tr("wizard.skip_quality"))}</button>
     </div>`, { onClose: () => { open = false; } });
 
   const send = async (cmd) => {
@@ -1088,11 +1515,11 @@ function processWizard(proc) {
     $(".wiz-step", m).textContent = text;
     $(".wiz-bar i", m).style.width = ok ? "100%" : $(".wiz-bar i", m).style.width;
     m.querySelector(".wizard").classList.add(ok ? "done" : "stopped");
-    $(".wiz-actions", m).innerHTML = `<button class="btn primary" data-act="close">Zamknij</button>`;
+    $(".wiz-actions", m).innerHTML = `<button class="btn primary" data-act="close">${esc(tr("common.close"))}</button>`;
     $(".wiz-skip", m).remove();
     $('[data-act="close"]', m).onclick = () => m.close();
     S.info = null;
-    if (ok) toast(`${name}: zakończono`, "ok");
+    if (ok) toast(tr("wizard.finished_toast", { name }), "ok");
   };
   $('[data-act="accept"]', m).onclick = async (e) => {
     const btn = e.currentTarget;
@@ -1104,14 +1531,14 @@ function processWizard(proc) {
   const confirmSkip = async (cmd, title) => {
     const ok = await confirmAction({
       title,
-      danger: "Ekspres pominie krok, o który prosi (np. tabletkę albo opróżnienie tacki). Rób to tylko, jeśli krok jest już wykonany.",
-      icon: "⏭", cta: "Pomiń krok",
+      danger: tr("wizard.skip_danger"),
+      icon: "⏭", cta: tr("wizard.skip_cta"),
     });
     if (ok) send(cmd);
   };
-  $('[data-act="next"]', m).onclick = () => confirmSkip("process-next", "Przejść do następnego kroku?");
-  $('[data-act="skip"]', m).onclick = () => confirmSkip("skip-quality-step", "Pominąć krok quality assistant?");
-  $('[data-act="cancel"]', m).onclick = async () => { if (await send("cancel")) finish("Przerwano proces.", false); };
+  $('[data-act="next"]', m).onclick = () => confirmSkip("process-next", tr("wizard.next_title"));
+  $('[data-act="skip"]', m).onclick = () => confirmSkip("skip-quality-step", tr("wizard.skip_title"));
+  $('[data-act="cancel"]', m).onclick = async () => { if (await send("cancel")) finish(tr("wizard.stopped"), false); };
 
   const show = () => {
     if (!last) return;
@@ -1139,11 +1566,11 @@ function processWizard(proc) {
       if (!open) break;
       const v = res.value || {};
       if (!last && !(v.steps || []).length && ++idle >= IDLE_WINDOWS) {
-        $(".wiz-step", m).textContent = "Brak trwającego procesu";
+        $(".wiz-step", m).textContent = tr("wizard.idle");
         const again = document.createElement("button");
         again.className = "btn primary";
-        again.textContent = "↻ Sprawdź ponownie";
-        again.onclick = () => { again.remove(); $(".wiz-step", m).textContent = "Czekam na stan ekspresu…"; watch(); };
+        again.textContent = `↻ ${tr("wizard.check_again")}`;
+        again.onclick = () => { again.remove(); $(".wiz-step", m).textContent = tr("wizard.waiting"); watch(); };
         $(".wiz-actions", m).prepend(again);
         return;
       }
@@ -1155,19 +1582,18 @@ function processWizard(proc) {
         last = step;
       }
       show();
-      if (v.cancelled) return finish("Proces przerwany na ekspresie.", false);
-      if (v.completed || last?.terminal) return finish(`${last ? t.step(last) : "Zakończono"} ✅`, true);
+      if (v.cancelled) return finish(tr("wizard.cancelled_on_machine"), false);
+      if (v.completed || last?.terminal) return finish(`${last ? t.step(last) : tr("wizard.finished")} ✅`, true);
     }
   };
   watch();
 }
 
 function backupPanel() {
-  return `<article class="panel backup"><h3>Kopia zapasowa profili</h3>
-    <p class="muted small">Profile domowników i ich kawy w jednym pliku JSON, np. przed przeniesieniem panelu na inny komputer.
-      Historia parzeń i parowanie z ekspresem nie wchodzą do kopii.</p>
-    <div class="row wrap"><a class="btn ghost" href="/api/profiles/export" download>⬇️ Pobierz kopię</a>
-      <label class="btn ghost file-btn">⬆️ Wczytaj kopię<input type="file" accept="application/json,.json" hidden></label></div></article>`;
+  return `<article class="panel backup"><h3>${esc(tr("backup.title"))}</h3>
+    <p class="muted small">${esc(tr("backup.text"))}</p>
+    <div class="row wrap"><a class="btn ghost" href="/api/profiles/export" download>⬇️ ${esc(tr("backup.download"))}</a>
+      <label class="btn ghost file-btn">⬆️ ${esc(tr("backup.upload"))}<input type="file" accept="application/json,.json" hidden></label></div></article>`;
 }
 
 function bindBackup(el) {
@@ -1180,30 +1606,30 @@ function bindBackup(el) {
     try {
       data = JSON.parse(await file.text());
     } catch {
-      return toast("To nie jest plik kopii (niepoprawny JSON)", "error");
+      return toast(tr("backup.bad_json"), "error");
     }
     const n = Array.isArray(data?.profiles) ? data.profiles.length : 0;
-    if (!n) return toast("W pliku nie ma profili", "error");
+    if (!n) return toast(tr("backup.no_profiles"), "error");
     const run = async (mode) => {
       try {
         const res = await api("profiles/import", { method: "POST", body: { mode, data } });
-        toast(`Wczytano profile: ${res.profiles}, kawy: ${res.drinks}`, "ok");
+        toast(tr("backup.loaded", { profiles: res.profiles, drinks: res.drinks }), "ok");
         await loadProfiles();
         render();
       } catch (e) { toast(e.message, "error"); }
     };
     actionSheet({
-      title: `Wczytać ${n} ${n === 1 ? "profil" : "profile"}?`,
+      title: tr("backup.ask", { profiles: tr("count.profiles", { n }) }),
       sub: esc(file.name),
       items: [
-        { icon: "➕", label: "Dodaj do obecnych profili", run: () => run("merge") },
+        { icon: "➕", label: tr("backup.merge"), run: () => run("merge") },
         {
-          icon: "♻️", label: "Zastąp wszystkie profile", danger: true,
+          icon: "♻️", label: tr("backup.replace"), danger: true,
           run: async () => {
             const ok = await confirmAction({
-              title: "Zastąpić wszystkie profile?",
-              danger: `Obecne profile (${S.profiles.length}) i ich kawy zostaną usunięte i zastąpione kopią z pliku.`,
-              icon: "♻️", cta: "Zastąp",
+              title: tr("backup.replace_title"),
+              danger: tr("backup.replace_danger", { n: S.profiles.length }),
+              icon: "♻️", cta: tr("backup.replace_cta"),
             });
             if (ok) run("replace");
           },
@@ -1213,30 +1639,59 @@ function bindBackup(el) {
   };
 }
 
+/** Panel language, kept on this device (each household member's phone can differ). */
+function langPanel() {
+  const cur = getLang();
+  return `<article class="panel lang-panel"><div class="pair-icon" aria-hidden="true">🌐</div>
+    <div class="grow"><h3>${esc(tr("settings.lang_title"))}</h3><p class="muted small">${esc(tr("settings.lang_text"))}</p></div>
+    <div class="seg" role="group" aria-label="${esc(tr("settings.lang_title"))}">${Object.entries(LOCALES)
+      .map(([k, l]) => `<button type="button" lang="${k}" data-lang="${k}" class="${k === cur ? "on" : ""}" aria-pressed="${k === cur}">${esc(l.name)}</button>`).join("")}</div></article>`;
+}
+
+function bindLang(el) {
+  $$("[data-lang]", el).forEach((b) => (b.onclick = () => { setLang(b.dataset.lang); applyLang(); }));
+}
+
+/** Redraw everything that carries text after a language switch, without a reload. */
+function applyLang() {
+  renderNav();
+  renderMode();
+  renderProfileSwitch();
+  renderBadges();
+  pollGateway();
+  render();
+}
+
 async function viewSettings(el) {
   if (!S.meta.paired) {
-    unpairedView(el, "Ustawienia ekspresu", "Ustawienia są odczytywane z ekspresu, więc najpierw go sparuj.");
+    unpairedView(el, tr("settings.title"), tr("settings.unpaired"));
+    $(".section-head", el).insertAdjacentHTML("afterend", langPanel() + setupPanel());
     el.insertAdjacentHTML("beforeend", backupPanel());
+    bindPairButtons(el);
+    bindLang(el);
     return bindBackup(el);
   }
-  el.innerHTML = `<section class="section-head"><h1>Ustawienia ekspresu</h1>
-    <p class="muted">Odczytane bezpośrednio z ekspresu. Każda zmiana jest zapisywana dopiero po potwierdzeniu.</p></section>
+  const wifi = [["set-name", "wifi.name"], ["set-pin", "wifi.pin"], ["set-ssid", "wifi.ssid"], ["set-password", "wifi.password"]];
+  el.innerHTML = `<section class="section-head"><h1>${esc(tr("settings.title"))}</h1>
+    <p class="muted">${esc(tr("settings.intro"))}</p></section>
+    ${langPanel()}
     <div class="settings-grid"><div class="skeleton tall"></div></div>
-    <article class="panel wifi"><h3>Moduł WiFi (Smart Connect)</h3>
-      <p class="muted small">Zmiana SSID lub hasła może odciąć ekspres od sieci — przywrócenie wymaga konfiguracji przy ekspresie. Zmiana PIN-u wpływa na panel ekspresu.</p>
+    <article class="panel wifi"><h3>${esc(tr("settings.wifi"))}</h3>
+      <p class="muted small">${esc(tr("settings.wifi_text"))}</p>
       <div class="wifi-grid">
-        ${[["set-name", "Nazwa modułu", "np. Kawiarka"], ["set-pin", "PIN panelu", "nowy PIN"], ["set-ssid", "SSID sieci WiFi", "nazwa sieci"], ["set-password", "Hasło WiFi", "hasło"]]
-          .map(([c, l, ph]) => `<form class="inline-form" data-cmd="${c}"><label class="field"><span>${l}</span>
-            <input ${c === "set-password" ? 'type="password"' : ""} required maxlength="64" placeholder="${ph}"></label>
-            <button class="btn ghost">Zapisz</button></form>`).join("")}
+        ${wifi.map(([c, k]) => `<form class="inline-form" data-cmd="${c}"><label class="field"><span>${esc(tr(k))}</span>
+            <input ${c === "set-password" ? 'type="password"' : ""} required maxlength="64" placeholder="${esc(tr(`${k}_ph`))}"></label>
+            <button class="btn ghost">${esc(tr("common.save"))}</button></form>`).join("")}
       </div></article>
     ${S.meta.can_pair ? `<article class="panel pair-cta">
       <div class="pair-icon" aria-hidden="true">🔗</div>
-      <div class="grow"><h3>Parowanie</h3><p class="muted small">Sparowany jako „${esc(S.meta.label)}” · ${esc(S.meta.address)}. Sparuj ponownie, jeśli ekspres odrzuca połączenie albo zmienił adres IP.</p></div>
-      <button class="btn ghost" data-act="pair-open">🔗 Sparuj ponownie</button></article>` : ""}
+      <div class="grow"><h3>${esc(tr("settings.pairing"))}</h3><p class="muted small">${esc(tr("settings.paired_as", { label: S.meta.label, address: S.meta.address }))}</p></div>
+      <button class="btn ghost" data-act="pair-open">🔗 ${esc(tr("pair.title_again"))}</button></article>` : ""}
+    ${setupPanel()}
     ${backupPanel()}`;
   bindPairButtons(el);
   bindBackup(el);
+  bindLang(el);
   $$(".inline-form", el).forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault();
     const res = await runCommand(f.dataset.cmd, [$("input", f).value]);
@@ -1256,10 +1711,10 @@ async function viewSettings(el) {
     if (s.kind === "step_slider" && r.raw) current = parseInt(r.raw, 16);
     const input = s.kind === "step_slider"
       ? `<input type="range" min="${s.minimum}" max="${s.maximum}" step="${s.step || 1}" value="${current ?? s.minimum}"><output>${current ?? "?"}</output>`
-      : `<select>${current == null ? `<option value="">— nieznane (${esc(r.raw || "brak")}) —</option>` : ""}${s.items.map((it) => `<option value="${esc(it.name)}" ${it.name === current ? "selected" : ""}>${esc(t.item(it.name))}</option>`).join("")}</select>`;
+      : `<select>${current == null ? `<option value="">${esc(tr("settings.unknown", { raw: r.raw || tr("settings.none") }))}</option>` : ""}${s.items.map((it) => `<option value="${esc(it.name)}" ${it.name === current ? "selected" : ""}>${esc(t.item(it.name))}</option>`).join("")}</select>`;
     return `<article class="setting" style="--i:${i}" data-name="${s.name}"><h3>${esc(t.setting(s.name))}</h3>
-      <p class="muted small">Teraz: <b>${esc(current != null ? (s.kind === "step_slider" ? current : t.item(current)) : r.raw ? `0x${r.raw}` : "?")}</b></p>
-      <div class="setting-input">${input}</div><button class="btn ghost" disabled>Zapisz</button></article>`;
+      <p class="muted small">${esc(tr("settings.now"))} <b>${esc(current != null ? (s.kind === "step_slider" ? current : t.item(current)) : r.raw ? `0x${r.raw}` : "?")}</b></p>
+      <div class="setting-input">${input}</div><button class="btn ghost" disabled>${esc(tr("common.save"))}</button></article>`;
   }).join("");
   $$(".setting", el).forEach((card) => {
     const ctl = $("select, input", card);
@@ -1268,32 +1723,32 @@ async function viewSettings(el) {
     ctl.oninput = () => { btn.disabled = false; if (out) out.textContent = ctl.value; };
     btn.onclick = async () => {
       const res = await runCommand("setting", [card.dataset.name, ctl.value]);
-      if (res) { toast("Zapisano ustawienie", "ok"); viewSettings(el); }
+      if (res) { toast(tr("settings.saved"), "ok"); viewSettings(el); }
     };
   });
 }
 
 function viewAdvanced(el) {
-  if (!S.meta.paired) return unpairedView(el, "Wszystkie funkcje API", "Komendy trafiają do ekspresu, więc najpierw go sparuj.");
+  if (!S.meta.paired) return unpairedView(el, tr("adv.title"), tr("adv.unpaired"));
   const cmds = S.meta.commands;
   const group = (c) => (c.unsupported ? "unsupported" : c.destructive ? "destructive" : "read");
-  el.innerHTML = `<section class="section-head row"><div><h1>Wszystkie funkcje API</h1>
-      <p class="muted">${cmds.length} komend biblioteki jura-connect. Komendy oznaczone ⚠️ zmieniają stan ekspresu i wymagają potwierdzenia, a <span class="badge exp">eksperymentalne</span> nie były testowane na prawdziwym sprzęcie.</p></div>
-      <input class="search grow" placeholder="Szukaj komendy…" type="search"></section>
+  el.innerHTML = `<section class="section-head row"><div><h1>${esc(tr("adv.title"))}</h1>
+      <p class="muted">${trh("adv.intro", { n: cmds.length }, { badge: expBadge() })}</p></div>
+      <input class="search grow" placeholder="${esc(tr("adv.search"))}" type="search"></section>
     <div class="adv">
       <div class="cmd-list">${["read", "destructive", "unsupported"].map((g) => {
         const items = cmds.filter((c) => group(c) === g);
         if (!items.length) return "";
-        return `<h4>${{ read: "Odczyt i bezpieczne", destructive: "⚠️ Zmieniające stan", unsupported: "Niedostępne w panelu" }[g]}</h4>` +
+        return `<h4>${esc(tr(`adv.group.${g}`))}</h4>` +
           items.map((c) => `<details class="cmd" data-name="${c.name}"><summary>
-            <code>${esc(c.name)}</code>${c.experimental ? `<span class="badge exp">eksp.</span>` : ""}${c.dynamic ? `<span class="badge">zapis ⚠️</span>` : ""}
+            <code>${esc(c.name)}</code>${c.experimental ? `<span class="badge exp">${esc(tr("common.experimental_short"))}</span>` : ""}${c.dynamic ? `<span class="badge">${esc(tr("adv.write"))}</span>` : ""}
             <span class="muted small">${esc(c.description)}</span></summary>
-            <form class="cmd-form">${c.arguments.map((a) => `<label class="field small"><span>${esc(a.name)}${a.optional ? " (opcjonalny)" : ""}</span>
+            <form class="cmd-form">${c.arguments.map((a) => `<label class="field small"><span>${esc(a.name)}${a.optional ? ` ${esc(tr("common.optional"))}` : ""}</span>
               <input name="${esc(a.name)}" ${a.optional ? "" : "required"} placeholder="${esc(a.help)}"></label>`).join("")}
-              ${c.unsupported ? `<p class="muted small">${esc(c.unsupported)}</p>` : c.job_only ? `<button type="button" class="btn primary" data-act="editor">Otwórz kreator kawy</button>` : `<button class="btn ${c.destructive ? "danger" : "primary"}">Uruchom</button>`}
+              ${c.unsupported ? `<p class="muted small">${esc(trOpt(`cmd.unsupported.${c.name}`) ?? c.unsupported)}</p>` : c.job_only ? `<button type="button" class="btn primary" data-act="editor">${esc(tr("adv.open_editor"))}</button>` : `<button class="btn ${c.destructive ? "danger" : "primary"}">${esc(tr("common.run"))}</button>`}
             </form></details>`).join("");
       }).join("")}</div>
-      <div class="console-wrap"><div class="row"><h3 class="grow">Konsola</h3><button class="btn tiny ghost" data-act="clear">Wyczyść</button></div><pre class="console big"></pre></div>
+      <div class="console-wrap"><div class="row"><h3 class="grow">${esc(tr("adv.console"))}</h3><button class="btn tiny ghost" data-act="clear">${esc(tr("adv.clear"))}</button></div><pre class="console big"></pre></div>
     </div>`;
   const out = $(".console", el);
   const log = (s) => { out.textContent = `${s}\n\n${out.textContent}`.slice(0, 20000); };
@@ -1314,7 +1769,7 @@ function viewAdvanced(el) {
       log(`> ${name} ${args.join(" ")}\n…`);
       const res = await runCommand(name, args, { quiet: true, timeout: secs });
       out.textContent = out.textContent.replace(/…\n/, "");
-      log(res ? `> ${name} ${args.join(" ")}\n${res.text}` : `> ${name}: anulowano / błąd`);
+      log(res ? `> ${name} ${args.join(" ")}\n${res.text}` : `> ${tr("adv.failed", { name })}`);
     };
   });
 }
@@ -1332,9 +1787,9 @@ async function runCommand(name, args = [], { quiet = false, timeout = 12 } = {})
     if (e.status === 503) { openPairDialog({ reason: e.message }); return null; }
     if (e.status !== 428) { toast(e.message, "error"); return null; }
     const ok = await confirmAction({
-      title: `Wykonać „${name}${args.length ? " " + args.join(" ") : ""}”?`,
+      title: tr("cmd.confirm_title", { cmd: `${name}${args.length ? " " + args.join(" ") : ""}` }),
       danger: (spec?.danger || e.message).replace(/\nRe-run with.*$/s, ""),
-      text: spec?.experimental ? `<span class="badge exp">eksperymentalne</span> Ta funkcja nie była testowana na prawdziwym sprzęcie.` : "",
+      text: spec?.experimental ? trh("cmd.experimental_text", {}, { badge: expBadge() }) : "",
     });
     if (!ok) return null;
     try {
@@ -1358,7 +1813,7 @@ function renderProfileSwitch() {
   const p = profile();
   $("#who").innerHTML = p
     ? `<span class="avatar sm" style="--c:${esc(p.color)}"><span>${esc(p.emoji)}</span></span><span>${esc(p.name)}</span>`
-    : `<span class="avatar sm"><span>👤</span></span><span>Wybierz profil</span>`;
+    : `<span class="avatar sm"><span>👤</span></span><span>${esc(tr("who.pick"))}</span>`;
   // On a phone the header hides "Wybierz profil": the picker tiles do that job.
   document.body.classList.toggle("no-profile", !p);
 }
@@ -1390,7 +1845,7 @@ function renderBadges() {
 
 function openMore() {
   actionSheet({
-    title: "Więcej",
+    title: tr("nav.more"),
     items: MORE.map((k) => ({ icon: VIEWS[k].icon, label: VIEWS[k].title, run: () => { location.hash = `#/${k}`; } })),
   });
 }
@@ -1402,7 +1857,7 @@ function openDeepLink(pid, did) {
   const d = p?.drinks.find((x) => x.id === did);
   if (p) selectProfile(p.id);
   render();
-  if (!d) return toast("Nie znaleziono tej kawy. Może została usunięta.", "error");
+  if (!d) return toast(tr("deeplink.missing"), "error");
   brewDrink(p, d);
 }
 
@@ -1423,7 +1878,7 @@ function render() {
   main.classList.add("enter");
   view.render(main);
   if (!S.meta.paired && (key === "profile" || key === "menu" || !VIEWS[key])) {
-    main.insertAdjacentHTML("afterbegin", `<div class="pair-banner"><span>🔗</span><p><strong>Ekspres niesparowany.</strong> Profile i kawy możesz już ustawiać, ale parzenie zadziała po sparowaniu.</p><button class="btn primary" data-act="pair-open">Sparuj ekspres</button></div>`);
+    main.insertAdjacentHTML("afterbegin", `<div class="pair-banner"><span>🔗</span><p><strong>${esc(tr("banner.unpaired_title"))}</strong> ${esc(tr("banner.unpaired_text"))}</p><div class="row banner-acts"><button class="btn primary" data-act="pair-open">${esc(tr("pair.button"))}</button>${wizardOn() ? `<button class="btn ghost" data-act="setup-open">🧭 ${esc(tr("setup.open"))}</button>` : ""}</div></div>`);
     bindPairButtons(main);
   }
   document.title = `${view.title} · Jura`;
@@ -1435,19 +1890,20 @@ async function pollGateway() {
     const pill = $("#conn");
     const pairing = g.job?.kind === "pair";
     pill.className = `pill ${g.busy ? "busy" : !S.meta.paired ? "off" : g.connected ? "on" : "idle"}`;
-    pill.querySelector("span").textContent = pairing ? "Parowanie…" : g.busy ? `Parzy: ${g.job?.title ?? "…"}` : !S.meta.paired ? "Niesparowany" : g.connected ? "Połączony" : "Gotowy";
+    pill.querySelector("span").textContent = pairing ? tr("conn.pairing") : g.busy ? tr("conn.brewing", { title: g.job?.title ?? "…" })
+      : tr(!S.meta.paired ? "conn.unpaired" : g.connected ? "conn.connected" : "conn.ready");
     if (g.machine?.at) { S.machine = g.machine; renderBadges(); }
   } catch {
     $("#conn").className = "pill off";
-    $("#conn span").textContent = "Serwer offline";
+    $("#conn span").textContent = tr("conn.offline");
   }
 }
 
 function renderMode() {
   const mode = $("#mode");
-  const full = S.meta.mode === "simulator" ? "SYMULATOR"
-    : !S.meta.paired ? "NIESPAROWANY"
-    : S.meta.device?.name ? `„${S.meta.device.name}”` : S.meta.address;
+  const full = S.meta.mode === "simulator" ? tr("mode.simulator")
+    : !S.meta.paired ? tr("mode.unpaired")
+    : S.meta.device?.name ? tr("common.quoted", { text: S.meta.device.name }) : S.meta.address;
   // Phones show the machine's IP under "Jura"; the name stays on wider screens.
   const short = S.meta.mode === "simulator" || !S.meta.paired ? full : String(S.meta.address).split(":")[0];
   mode.innerHTML = `<span class="wide-only">${esc(full)}</span><span class="narrow-only">${esc(short)}</span>`;
@@ -1456,9 +1912,16 @@ function renderMode() {
   $("#pair-side").classList.toggle("hidden", S.meta.paired || !S.meta.can_pair);
 }
 
+/** The machine's own name; the simulator's is translated. */
+function deviceName() {
+  return S.meta.mode === "simulator" ? tr("mode.simulator_name") : S.meta.device?.name;
+}
+
 async function reloadMeta() {
   try {
     S.meta = await api("meta");
+    // A new pairing can bring a different model, with its own drinks.
+    S.products = Object.fromEntries(S.meta.products.products.map((p) => [p.name, p]));
     renderMode();
     // The device probe runs in the background right after pairing.
     if (S.meta.paired && !S.meta.device?.name) setTimeout(async () => { try { S.meta = await api("meta"); renderMode(); } catch { /* ignore */ } }, 4000);
@@ -1477,19 +1940,29 @@ function hideSplash() {
   setTimeout(() => { el.classList.add("done"); setTimeout(() => el.remove(), 600); }, wait);
 }
 
-async function boot() {
+/** Side menu, bottom tab bar and the static texts of index.html, in the panel language. */
+function renderNav() {
   const badge = (k) => (k === "machine" ? `<b class="nav-badge hidden" data-badge></b>` : "");
   $(".side nav").innerHTML = Object.entries(VIEWS)
-    .map(([k, v]) => `<a href="#/${k}" data-view="${k}"><span class="ico">${v.icon}</span><span>${v.title}</span>${badge(k)}</a>`)
+    .map(([k, v]) => `<a href="#/${k}" data-view="${k}"><span class="ico">${v.icon}</span><span>${esc(v.title)}</span>${badge(k)}</a>`)
     .join("");
-  $(".tabbar").innerHTML = TABS
-    .map((k) => `<a href="#/${k}" data-view="${k}"><span class="ico" aria-hidden="true">${VIEWS[k].icon}${badge(k)}</span><span>${VIEWS[k].title}</span></a>`)
-    .join("") + `<button type="button" data-view="more" aria-haspopup="dialog"><span class="ico" aria-hidden="true">⋯</span><span>Więcej</span></button>`;
+  const tabbar = $(".tabbar");
+  tabbar.innerHTML = TABS
+    .map((k) => `<a href="#/${k}" data-view="${k}"><span class="ico" aria-hidden="true">${VIEWS[k].icon}${badge(k)}</span><span>${esc(trOpt(`tab.${k}`) ?? VIEWS[k].title)}</span></a>`)
+    .join("") + `<button type="button" data-view="more" aria-haspopup="dialog"><span class="ico" aria-hidden="true">⋯</span><span>${esc(tr("nav.more"))}</span></button>`;
+  tabbar.setAttribute("aria-label", tr("nav.sections"));
   $('.tabbar [data-view="more"]').onclick = openMore;
+  const pairSide = $("#pair-side");
+  pairSide.setAttribute("aria-label", tr("pair.button"));
+  $("span", pairSide).textContent = tr("pair.button");
+}
+
+async function boot() {
+  renderNav();
   try {
     S.meta = await api("meta");
   } catch (e) {
-    $("#view").innerHTML = `<div class="alert bad"><span class="dot"></span>Nie mogę połączyć się z serwerem: ${esc(e.message)}</div>`;
+    $("#view").innerHTML = `<div class="alert bad"><span class="dot"></span>${esc(tr("boot.no_server", { detail: e.message }))}</div>`;
     hideSplash();
     return;
   }
@@ -1503,13 +1976,18 @@ async function boot() {
   hideSplash();
   // A brew started before a reload (or in another tab) keeps running on the
   // server; reattach so the progress view and the cancel button come back.
+  let reattached = false;
   try {
     const g = await api("gateway");
     if (g.job && ["queued", "running"].includes(g.job.state)) {
+      reattached = true;
       if (g.job.kind === "pair") openPairDialog({ job: g.job });
       else followJob(g.job, { product: g.job.product, params: {}, preselections: [], title: g.job.title });
     }
-  } catch { /* server offline: pollGateway shows it */ }
+  } catch { reattached = true; /* server offline: pollGateway shows it */ }
+  // No machine configured yet: the setup wizard opens by itself (until "Skip" in this session).
+  // A deep link may already have opened a dialog (e.g. "pair first"): never stack the wizard on it.
+  if (!reattached && !S.meta.paired && wizardOn() && !setupSkipped() && !$(".modal-wrap")) openSetupWizard({ auto: true });
   pollGateway();
   setInterval(pollGateway, 4000);
 }

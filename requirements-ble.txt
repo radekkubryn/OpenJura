@@ -1,0 +1,3 @@
+# Optional: Bluetooth for the setup wizard (Bluetooth check and scan).
+# run.py installs it separately; if it fails, the panel works without Bluetooth.
+bleak==3.1.0

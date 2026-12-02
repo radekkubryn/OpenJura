@@ -1,4 +1,6 @@
-// Parametric SVG illustrations for every EF1120 product.
+import { tr, trOpt } from "./tr.js";
+
+// Parametric SVG illustrations for every machine product.
 // Layers are drawn inside a clipped glass so the preview reacts live to
 // water amount (fill height), milk/foam time (layer thickness),
 // strength (coffee colour) and temperature (steam).
@@ -14,31 +16,66 @@ const GLASSES = {
   carafe:  { wt: 84,  wb: 84, h: 150, r: 16, handle: true,  saucer: false, cap: 320 },
 };
 
+// Glass and layers per base drink name. Labels and tags come from the
+// dictionaries (drink.<base>, drinktag.<base>). Machine profiles name variants
+// with prefixes and suffixes (2x_cappuccino, 2_espressi, cafe_barista_joe_only):
+// those share the base drink's illustration and label.
 export const DRINKS = {
-  espresso:            { label: "Espresso",           glass: "shot",      tag: "Intensywne",  layers: [["coffee", 1], ["crema", 0.18]] },
-  espresso_doppio:     { label: "Espresso doppio",    glass: "gibraltar", tag: "Podwójne",    layers: [["coffee", 1], ["crema", 0.14]] },
-  coffee:              { label: "Kawa",               glass: "cup",       tag: "Klasyka",     layers: [["coffee", 1], ["crema", 0.08]] },
-  lungo:               { label: "Lungo",              glass: "cup",       tag: "Długie",      layers: [["coffee", 1], ["crema", 0.06]] },
-  americano:           { label: "Americano",          glass: "mug",       tag: "Z wodą",      layers: [["americano", 1], ["crema", 0.05]] },
-  cortado:             { label: "Cortado",            glass: "gibraltar", tag: "Pół na pół",  layers: [["coffee", 0.5], ["milk", 0.45], ["foam", 0.1]], art: true },
-  espresso_macchiato:  { label: "Espresso macchiato", glass: "shot",      tag: "Kropla pianki", layers: [["coffee", 0.7], ["foam", 0.32]] },
-  cappuccino:          { label: "Cappuccino",         glass: "tulip",     tag: "Aksamitne",   layers: [["coffee", 0.35], ["milk", 0.3], ["foam", 0.42]], art: true },
-  flat_white:          { label: "Flat white",         glass: "tulip",     tag: "Mleczne",     layers: [["coffee", 0.42], ["milk", 0.5], ["foam", 0.08]], art: true },
-  latte_macchiato:     { label: "Latte macchiato",    glass: "tall",      tag: "Warstwowe",   layers: [["milk", 0.5], ["coffee", 0.22], ["foam", 0.36]] },
-  milk_foam:           { label: "Pianka mleczna",     glass: "tall",      tag: "Bez kawy",    layers: [["milk", 0.32], ["foam", 0.7]] },
-  hotwater_portion_normal: { label: "Gorąca woda",    glass: "carafe",    tag: "Do herbaty",  layers: [["water", 1]] },
+  espresso:            { glass: "shot",      layers: [["coffee", 1], ["crema", 0.18]] },
+  espresso_doppio:     { glass: "gibraltar", layers: [["coffee", 1], ["crema", 0.14]] },
+  espressi:            { glass: "shot",      layers: [["coffee", 1], ["crema", 0.18]] },
+  coffee:              { glass: "cup",       layers: [["coffee", 1], ["crema", 0.08]] },
+  coffee_special:      { glass: "cup",       layers: [["coffee", 1], ["crema", 0.08]] },
+  coffee_speed_1:      { glass: "cup",       layers: [["coffee", 1], ["crema", 0.08]] },
+  coffee_speed_2:      { glass: "cup",       layers: [["coffee", 1], ["crema", 0.08]] },
+  lungo:               { glass: "cup",       layers: [["coffee", 1], ["crema", 0.06]] },
+  barista_lungo:       { glass: "mug",       layers: [["coffee", 1], ["crema", 0.06]] },
+  cafe_barista:        { glass: "mug",       layers: [["americano", 1], ["crema", 0.06]] },
+  cafe_barista_americano: { glass: "mug",    layers: [["americano", 1], ["crema", 0.05]] },
+  americano:           { glass: "mug",       layers: [["americano", 1], ["crema", 0.05]] },
+  long_black:          { glass: "mug",       layers: [["water", 0.5], ["coffee", 0.5], ["crema", 0.08]] },
+  pot:                 { glass: "carafe",    layers: [["coffee", 1]] },
+  powderproduct:       { glass: "cup",       layers: [["coffee", 1], ["crema", 0.05]] },
+  cortado:             { glass: "gibraltar", layers: [["coffee", 0.5], ["milk", 0.45], ["foam", 0.1]], art: true },
+  espresso_macchiato:  { glass: "shot",      layers: [["coffee", 0.7], ["foam", 0.32]] },
+  cappuccino:          { glass: "tulip",     layers: [["coffee", 0.35], ["milk", 0.3], ["foam", 0.42]], art: true },
+  flat_white:          { glass: "tulip",     layers: [["coffee", 0.42], ["milk", 0.5], ["foam", 0.08]], art: true },
+  milkcoffee:          { glass: "mug",       layers: [["coffee", 0.5], ["milk", 0.5], ["foam", 0.06]] },
+  mocaccino:           { glass: "tulip",     layers: [["americano", 0.3], ["coffee", 0.3], ["milk", 0.25], ["foam", 0.3]] },
+  latte_macchiato:     { glass: "tall",      layers: [["milk", 0.5], ["coffee", 0.22], ["foam", 0.36]] },
+  sweet_latte:         { glass: "tall",      layers: [["milk", 0.5], ["coffee", 0.22], ["foam", 0.36]] },
+  milk_foam:           { glass: "tall",      layers: [["milk", 0.32], ["foam", 0.7]] },
+  chocolate_milkfoam:  { glass: "tall",      layers: [["americano", 0.3], ["milk", 0.3], ["foam", 0.6]] },
+  milk:                { glass: "tall",      layers: [["milk", 1]] },
+  milk_portion:        { glass: "tall",      layers: [["milk", 1]] },
+  hotwater_portion:    { glass: "carafe",    layers: [["water", 1]] },
+  hotwater_portion_normal: { glass: "carafe", layers: [["water", 1]] },
+  hotwater_portion_green_tea: { glass: "carafe", layers: [["water", 1]] },
 };
 
-const EXTRA_LABELS = {
-  powderproduct: "Kawa mielona",
-  "2x_espresso": "2× espresso",
-  "2x_coffee": "2× kawa",
-  hotwater_portion_normal: "Gorąca woda",
-};
-
-export function drinkLabel(name) {
-  return DRINKS[name]?.label ?? EXTRA_LABELS[name] ?? name.replace(/_/g, " ");
+/** "2x_cappuccino" -> {base: "cappuccino", double: true}; strips "1_", "2_", "2x_" and "_joe_only". */
+export function drinkBase(name) {
+  const m = String(name).match(/^(?:(2x?)_|1_)?(.+?)(?:_joe_only)?$/);
+  return { base: m ? m[2] : String(name), double: Boolean(m?.[1]) };
 }
+
+const human = (s) => String(s).replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
+/** Name of a machine product in the panel language. */
+export function drinkLabel(name) {
+  const own = trOpt(`drink.${name}`);
+  if (own) return own;
+  const { base, double } = drinkBase(name);
+  const label = trOpt(`drink.${base}`) ?? human(base);
+  return double ? tr("drink.double", { name: label, lower: label.toLowerCase() }) : label;
+}
+
+/** Short tag for a menu card ("Intensywne", "Z wodą"…), empty when there is none. */
+export function drinkTag(name) {
+  return trOpt(`drinktag.${drinkBase(name).base}`) ?? "";
+}
+
+const drinkSpec = (name) => DRINKS[name] ?? DRINKS[drinkBase(name).base];
 
 const mix = (a, b, t) => {
   const pa = a.match(/\w\w/g).map((h) => parseInt(h, 16));
@@ -64,13 +101,13 @@ function paramRatio(product, params, kind) {
 let uid = 0;
 
 /**
- * @param {string} name     product name (EF1120 catalogue)
+ * @param {string} name     product name (machine profile)
  * @param {object} product  product definition from /api/meta (params, defaults)
  * @param {object} params   {kind: value} overrides
  * @param {object} opts     {preselections, progress (0..1|null), size, animate}
  */
 export function drinkSVG(name, product, params = {}, opts = {}) {
-  const spec = DRINKS[name] ?? { glass: "cup", layers: [["coffee", 1]] };
+  const spec = drinkSpec(name) ?? { glass: "cup", layers: [["coffee", 1]] };
   const g = GLASSES[spec.glass];
   const id = `d${++uid}`;
   const presel = opts.preselections ?? [];
@@ -169,7 +206,7 @@ export function drinkSVG(name, product, params = {}, opts = {}) {
     : `<ellipse cx="${cx}" cy="${bottom + 6}" rx="${g.wb * 0.7}" ry="5" class="shadow"/>`;
 
   return `
-<svg class="drink-svg" viewBox="0 0 200 220" role="img" aria-label="${drinkLabel(name)}" xmlns="http://www.w3.org/2000/svg">
+<svg class="drink-svg" viewBox="0 0 200 220" role="img" aria-label="${drinkLabel(name).replace(/[&<>"]/g, "")}" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <clipPath id="${id}c"><path d="${glass}"/></clipPath>
     ${mask}
@@ -195,7 +232,7 @@ export function setDrinkProgress(svgEl, fraction, product, params, name) {
   if (!svgEl) return;
   const rect = svgEl.querySelector(".progress-rect");
   if (!rect) return;
-  const spec = DRINKS[name] ?? DRINKS.coffee;
+  const spec = drinkSpec(name) ?? DRINKS.coffee;
   const g = GLASSES[spec.glass];
   const bottom = 196 - (g.saucer ? 10 : 0);
   const h = (g.h + 8) * Math.max(0, Math.min(1, fraction));

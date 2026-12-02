@@ -1,8 +1,11 @@
 # Jura: lokalny panel ekspresu
 
-Lokalna aplikacja webowa do sterowania ekspresem **Jura E8 (ED), profil EF1120** przez moduł
-**Smart Connect WiFi** (TCP 51515). Zbudowana na bibliotece
-[`jura-connect`](https://pypi.org/project/jura-connect/) (protokół odtworzony z aplikacji J.O.E.).
+Lokalna aplikacja webowa do sterowania ekspresami JURA z modułem **WiFi Connect V2** (TCP 51515).
+Zbudowana na bibliotece [`jura-connect`](https://pypi.org/project/jura-connect/)
+(protokół odtworzony z aplikacji J.O.E.). Przetestowana na ekspresie **JURA E8 (ED)**, obsługuje wszystkie ekspresy
+z tym modułem ([lista zgodnych ekspresów](#obsługiwane-ekspresy)). Model rozpoznaje sama przy parowaniu.
+
+English version: [README.en.md](README.en.md).
 
 - **Profile domowników** z własnymi kawami: moc, ilość wody, temperatura, pianka, opcje.
 - **Edytor kawy** z podglądem na żywo. Ilustracja SVG zmienia się razem z parametrami.
@@ -15,6 +18,42 @@ Lokalna aplikacja webowa do sterowania ekspresem **Jura E8 (ED), profil EF1120**
 - **Porządek w kawach**: duplikowanie, kopiowanie do innego profilu, zmiana kolejności.
 - **Ustawienia**: twardość wody, auto-off, język, jednostki, tryb parzenia, moduł WiFi, kopia zapasowa profili.
 - **Wszystkie funkcje API**: konsola z 53 komendami biblioteki, wygenerowana z jej rejestru.
+- **Trzy języki panelu**: polski, angielski i niemiecki, wybierane osobno na każdym urządzeniu.
+- **[Kreator konfiguracji ekspresu](#kreator-konfiguracji-ekspresu-tylko-symulacja) (test, tylko w symulacji)**: język, sieć WiFi przez Bluetooth, parowanie i pierwszy profil, krok po kroku.
+
+## Obsługiwane ekspresy
+
+Panel obsługuje **wyłącznie moduł JURA WiFi Connect V2** (konfigurowany przez Bluetooth w aplikacji J.O.E.,
+sterowany po WiFi, port TCP 51515). Starszy moduł WiFi Connect i moduły Bluetooth (Smart Connect) nie są obsługiwane.
+
+- **Przetestowano** na JURA **E8 (ED)**, profil EF1120: odczyty na prawdziwym ekspresie, reszta na symulatorze
+  (szczegóły w sekcji [Co jest sprawdzone](#co-jest-sprawdzone-a-co-eksperymentalne)).
+- **Model rozpoznaje się sam** przy parowaniu: panel pyta moduł o numer artykułu i wybiera profil ekspresu
+  z katalogu J.O.E., który dostarcza `jura-connect`. Profil wyznacza listę napojów, zakresy parametrów i ustawienia.
+  Rozpoznawanie sprawdzono z symulowaną odpowiedzią modułu, jeszcze nie na prawdziwym ekspresie.
+  Gdy modelu nie da się rozpoznać, panel zostaje przy profilu E8 (EF1120) albo podanym w `--machine-type`.
+- Pozostałe modele z listy mają w bibliotece własne profile, ale na prawdziwym sprzęcie nie były sprawdzane.
+
+Ekspresy zgodne z WiFi Connect V2 (w nawiasie wersja modelu i profil `jura-connect`):
+
+| Seria | Modele |
+|---|---|
+| C | C3 (EA) EF1089 · C8 (EA) EF1090 · C9 (EA) EF1184 |
+| E | E4 (EA) EF1031 · E6 (EC/ECS) EF1030 · **E8 (EB) EF538 · E8 (EC) EF1092 · E8 (ED) EF1120** |
+| ENA | ENA 4 (EA/EB) EF1013 · ENA 5 (EA) EF1148 · ENA 8 (EC/ECS) EF1070 |
+| GIGA | GIGA 6 (EA) EF566 · GIGA 10 (EA) EF1065 · GIGA W10 (EA) EF1097 |
+| J | J8 (EA) EF1069 · J8 twin (EA) EF1060 · J10 (EA) EF539 · J10 twin (EA) EF1139 |
+| S | S8 (EB) EF1091 / EF1151 |
+| W | W8 (EA) EF1096 |
+| X | X4 (EA) EF1105 · X4 (EB) EF1105¹ · X4c (EA) EF1128 · X10 (EA/EB) EF1100 · X10c (EA) EF1127 |
+| Z | Z10 (EA) EF545 · Z10 (EB) EF1106 |
+
+¹ X4 (EB) jest tylko na liście Espresso Planet.
+
+Źródło listy: zestawienia zgodności sprzedawców (Espresso Planet, Crema), bo JURA nie publikuje jej w formie,
+którą dało się pobrać. Zgodność konkretnego egzemplarza najpewniej sprawdzisz w aplikacji J.O.E.
+albo w instrukcji ekspresu. Jeśli Twój model jest na liście, ale panel go nie rozpoznał, zgłoś to w issue
+z numerem artykułu z **Ekspres → Urządzenie**.
 
 ## Jak to wygląda
 
@@ -48,7 +87,7 @@ zapisać go na naklejce NFC przy ekspresie. Potwierdzenie zostaje, więc sam lin
 ![Edytor kawy](docs/screenshots/03-edytor.jpg)
 
 Na górze edytora wybiera się napój z menu ekspresu, a niżej ustawia jego parametry.
-Zakresy suwaków pochodzą z profilu ekspresu EF1120.
+Zakresy suwaków pochodzą z profilu ekspresu (na zrzutach E8, EF1120).
 Ilustracja po lewej zmienia się na żywo razem z suwakami. W napojach mlecznych rosną też warstwy mleka i pianki.
 Opcje oznaczone „Eksperymentalne” nie były jeszcze testowane na prawdziwym E8.
 
@@ -68,7 +107,7 @@ Ilustracja napełnia się razem z postępem. „Przerwij” wysyła `@TG:FF` i z
 
 ![Menu ekspresu](docs/screenshots/06-menu.jpg)
 
-Menu zawiera wszystkie 12 napojów profilu EF1120. Każdy można zaparzyć z ustawieniami domyślnymi
+Menu zawiera wszystkie napoje z profilu Twojego ekspresu (na zrzutach 12 napojów E8, EF1120). Każdy można zaparzyć z ustawieniami domyślnymi
 albo dostosować („Dostosuj”) i zapisać do swojego profilu.
 
 ### Stan ekspresu
@@ -113,12 +152,15 @@ Kreator jest **eksperymentalny**: kroki procesów odtworzono z aplikacji J.O.E. 
 
 ![Ustawienia](docs/screenshots/09-settings.jpg)
 
-Ustawienia ekspresu to twardość wody, auto-off, język, jednostki, tryb parzenia i moduł WiFi.
-Zapis każdej zmiany wymaga potwierdzenia. Tu jest też ponowne parowanie, np. po zmianie IP.
+Na górze jest **język panelu** (polski, angielski, niemiecki). Ustawienia ekspresu niżej to twardość wody,
+auto-off, język wyświetlacza ekspresu, jednostki, tryb parzenia i moduł WiFi.
+Zapis każdej zmiany w ekspresie wymaga potwierdzenia. Tu jest też ponowne parowanie, np. po zmianie IP.
 
 Na dole jest **kopia zapasowa profili**: „Pobierz kopię” zapisuje profile i kawy do pliku JSON,
 a „Wczytaj kopię” dodaje profile z pliku do obecnych albo zastępuje wszystkie (po potwierdzeniu).
 Kopia działa także bez sparowanego ekspresu.
+
+W trybie symulacji jest tu też przełącznik [kreatora konfiguracji ekspresu](#kreator-konfiguracji-ekspresu-tylko-symulacja).
 
 ### Wszystkie funkcje API
 
@@ -133,6 +175,108 @@ Komendy tylko do odczytu działają od razu. Komendy, które coś zmieniają, s�
 
 Bez parowania panel prowadzi przez nie krok po kroku. „Szukaj w sieci” znajduje ekspres sam,
 a potem wystarczy kliknąć „Paruj” i nacisnąć OK na ekspresie.
+
+### Kreator konfiguracji ekspresu (tylko symulacja)
+
+Kreator prowadzi od ekspresu „prosto z pudełka” do pierwszej kawy z panelu: język, sieć WiFi dla ekspresu
+(przez Bluetooth), parowanie z tym komputerem i pierwszy profil domownika. Wszystko w jednym oknie, krok po kroku,
+z paskiem postępu („Krok 2 z 5: Ekspres”) i przyciskiem „Wstecz” na każdym etapie.
+
+> **Status: funkcja testowa, tylko w trybie symulacji.** Moduł WiFi Connect V2 przyjmuje dane sieci przez Bluetooth
+> protokołem, którego jeszcze nie znamy (aplikacja J.O.E. go nie publikuje). Dlatego kreator działa dziś tylko
+> z symulowanym modułem: we wbudowanym symulatorze (`--simulator`) i w trybie `--simulate-setup`.
+> Na prawdziwym ekspresie panel go nie pokazuje, a serwer odrzuca jego zapytania (`setup_disabled`).
+> Prawdziwy ekspres paruje się [oknem „Sparuj ekspres”](#parowanie-z-panelu).
+
+#### Włączanie
+
+![Kreator konfiguracji w Ustawieniach](docs/screenshots/19-kreator-ustawienia.jpg)
+
+**Ustawienia → Kreator konfiguracji → przełącznik „Wyłączony/Włączony”.** Przełącznik jest tylko w trybie symulacji
+i domyślnie wyłączony. Ustawienie dotyczy tego urządzenia (przeglądarki), więc każdy domownik włącza je u siebie.
+Po włączeniu obok pojawia się przycisk „Kreator konfiguracji”, a gdy ekspres nie jest sparowany
+(`--simulate-setup`), kreator otwiera się sam po wejściu do panelu i jest też na banerze „Ekspres niesparowany”.
+
+#### Krok po kroku
+
+<img src="docs/screenshots/20-kreator-witaj.jpg" alt="Kreator: powitanie" width="240"> <img src="docs/screenshots/21-kreator-ekspres.jpg" alt="Kreator: wybór ścieżki" width="240"> <img src="docs/screenshots/22-kreator-bluetooth.jpg" alt="Kreator: Bluetooth" width="240">
+
+1. **Witaj.** Wybór języka panelu (polski, angielski, niemiecki), od razu zmienia język kreatora.
+   „Pomiń, skonfiguruję później” zamyka kreator do następnego otwarcia panelu (ustawienia są nietknięte).
+2. **Twój ekspres.** Dwie ścieżki:
+   - **„Jest już w sieci WiFi”**: ekspres był już podłączony, np. w aplikacji J.O.E. Kreator przechodzi
+     od razu do parowania (krok 6).
+   - **„Nowy albo jeszcze bez WiFi”**: moduł nie zna sieci domowej, więc trzeba mu ją przekazać przez Bluetooth.
+
+   W symulacji nad wyborem jest żółta ramka „Symulacja”, a na serwerze, który ma już parowanie, czerwone ostrzeżenie,
+   że nowe parowanie zastąpi obecne.
+3. **Bluetooth na komputerze z panelem.** Ekspresu szuka komputer, na którym działa serwer panelu (jego nazwa jest
+   w tekście), a nie telefon, na którym się klika, więc ekspres musi stać do kilku metrów od tego komputera.
+   - Ramka stanu: „Bluetooth działa” albo konkretny problem (brak paczki `bleak`, Bluetooth wyłączony, brak zgody
+     systemu, brak adaptera, brak odpowiedzi) z podpowiedzią dla macOS, Windows albo Linuxa
+     i przyciskiem „Sprawdź ponownie”.
+   - Instrukcja, jak włączyć na ekspresie tryb łączenia z aplikacją (na E8: przycisk 0, pozycja połączenia z J.O.E.,
+     potwierdzenie).
+   - „Szukaj ekspresu” słucha rozgłoszeń Bluetooth przez ok. 6 s i niczego nie wysyła. Urządzenie, które wygląda
+     na ekspres, jest na górze listy, wybrane i opisane „Może to być Twój ekspres”, z siłą sygnału.
+     Pozostałe są zwinięte pod „Inne urządzenia w pobliżu”.
+   - Gdy Bluetooth nie działa, „Dalej” prowadzi do kroku **„Najpierw WiFi w aplikacji J.O.E.”**: trzy punkty,
+     jak ustawić sieć w oficjalnej aplikacji, i powrót do parowania.
+
+<img src="docs/screenshots/23-kreator-wifi.jpg" alt="Kreator: sieć WiFi" width="240"> <img src="docs/screenshots/24-kreator-laczenie.jpg" alt="Kreator: łączenie" width="240"> <img src="docs/screenshots/25-kreator-parowanie.jpg" alt="Kreator: parowanie" width="240">
+
+4. **Sieć WiFi dla ekspresu.**
+   - Nazwa sieci jest podpowiadana z sieci komputera z panelem, jeśli system ją ujawnia (macOS zwykle ukrywa).
+   - Hasło ma przycisk 👁 do podglądu. Puste hasło jest dozwolone tylko dla sieci otwartej.
+   - Panel przypomina, że moduł obsługuje tylko sieci 2,4 GHz (kanały 1–11), a gdy komputer jest w sieci 5 GHz,
+     pokazuje osobne ostrzeżenie.
+   - Czerwona ramka „Uwaga”: błędne dane odetną moduł od sieci i pomoże dopiero reset modułu na ekspresie.
+   - „Wyślij do ekspresu” działa dopiero po zaznaczeniu „Sprawdziłem nazwę i hasło sieci”.
+   - Serwer sprawdza dane jeszcze raz: nazwa 1–32 bajty, hasło 8–63 znaki albo puste.
+5. **Ekspres łączy się z siecią.** Trzy etapy na żywo: wysyłanie danych → ekspres łączy się z WiFi → szukanie
+   ekspresu w sieci domowej. „Anuluj” przerywa w każdej chwili. Gdy ekspres nie pojawi się w sieci, kreator mówi to
+   wprost i daje dwie drogi: „Popraw dane sieci” (nazwa zostaje, hasło trzeba wpisać ponownie) albo konfigurację
+   w aplikacji J.O.E.
+6. **Znajdź i sparuj ekspres.** Po udanym łączeniu parowanie zaczyna się samo, pod adresem znalezionym w poprzednim
+   kroku. Na prawdziwym ekspresie trzeba by nacisnąć na nim OK, symulator potwierdza sam. Na ścieżce
+   „Jest już w sieci WiFi” to ten sam widok co w oknie parowania: „Szukaj w sieci” albo adres IP i „Paruj”.
+   „Wstecz” po udanym parowaniu wraca do formularza WiFi, nie do zakończonych kroków.
+
+<img src="docs/screenshots/26-kreator-profil.jpg" alt="Kreator: pierwszy profil" width="240"> <img src="docs/screenshots/27-kreator-gotowe.jpg" alt="Kreator: gotowe" width="240">
+
+7. **Kto pije kawę?** Imię i emoji pierwszego domownika, „Utwórz profil” albo „Później”. Jeśli profile już są,
+   kreator tylko je pokazuje.
+8. **Gotowe!** Podsumowanie i przycisk „Do moich kaw”. W symulatorze kreator przypomina, że panel dalej używa
+   wbudowanego symulatora.
+
+Zamknięcie okna (✕ albo Esc) w dowolnym kroku przerywa łączenie, jeśli trwa, i chowa samoczynnie otwierany kreator
+do następnego otwarcia panelu.
+
+#### Tryby symulacji
+
+| | `python run.py --simulator` | `python run.py --simulate-setup` |
+|---|---|---|
+| Ekspres w panelu | wbudowany symulator, zawsze „sparowany” | brak parowania na starcie |
+| Moduł WiFi | symulowany | symulowany |
+| Parowanie w kreatorze | **próbne**: prawdziwy handshake z symulowanym ekspresem, nic się nie zapisuje | **prawdziwe** z symulatorem ekspresu na tym komputerze |
+| Dane | `profiles.simulator.json` | `credentials.simulate.json`, `profiles.simulate.json`, `history.simulate.jsonl` (świeży start za każdym razem) |
+
+Symulator nigdy nie paruje się z adresem spoza tego komputera, więc prawdziwy ekspres w sieci nie dostanie prośby
+o parowanie. `--simulate-setup` ma warianty błędów do testów: `join-fail` (ekspres nie pojawia się w sieci)
+i `no-bluetooth` (Bluetooth wyłączony). Bez `--store` i `--data` tryb nie dotyka prawdziwego parowania ani profili.
+
+#### Hasło WiFi
+
+Hasło idzie tylko do modułu (dziś symulowanego). Panel nie zapisuje go w plikach, logach, historii zadań,
+odpowiedziach API ani w pamięci przeglądarki, a po powrocie do formularza pole hasła jest puste.
+
+#### Co dalej
+
+Kod dla prawdziwego Bluetooth jest gotowy, ale na produkcji wyłączony: sprawdzenie stanu i skan tylko do odczytu
+(w osobnym procesie, opcjonalna paczka `bleak` z `requirements-ble.txt`, launcher instaluje ją sam). Brakuje tylko
+protokołu przesyłania danych sieci. Do jego rozpoznania służy `tools/ble_recon.py` (skan, porównanie dwóch skanów,
+lista usług GATT; tylko odczyt). Kreator wróci na prawdziwy ekspres, gdy przesyłanie będzie sprawdzone
+na prawdziwym module.
 
 ### Telefon
 
@@ -151,9 +295,24 @@ w Chrome na Androidzie „Dodaj do ekranu głównego”. Skrót ma ikonę z fili
 panel pokazuje krótką animację parującej filiżanki. Jeśli skrót był dodany wcześniej, usuń go i dodaj ponownie,
 bo telefon zapamiętuje starą ikonę.
 
+### Wersje językowe
+
+<img src="docs/screenshots/en/18-mobile-language.jpg" alt="Wybór języka panelu" width="240"> <img src="docs/screenshots/en/12-mobile.jpg" alt="Panel po angielsku" width="240">
+
+Panel ma trzy języki: **polski**, **angielski** i **niemiecki**. Przy pierwszym otwarciu wybiera język przeglądarki
+(inny niż te trzy daje polski). Zmienia się go w **Ustawieniach → Język panelu**, bez przeładowania strony.
+Wybór zapisuje się na danym urządzeniu, więc każdy domownik może mieć na swoim telefonie inny język.
+Tłumaczone są też nazwy napojów wszystkich ekspresów z modułem V2, komunikaty i stany ekspresu oraz komunikaty serwera.
+Nie są tłumaczone treści wpisane przez domowników (imiona, nazwy kaw, notatki) ani opisy komend biblioteki
+w „Wszystkich funkcjach” (zostają po angielsku). Język wyświetlacza ekspresu to osobne ustawienie ekspresu.
+
+Słowniki są w `web/js/locales/` (`pl.js`, `en.js`, `de.js`). `python tools/check_locales.py` sprawdza,
+czy każdy słownik ma te same klucze i te same zmienne (`{name}`) co polski.
+
 ## Uruchomienie
 
 Wystarczy Python ≥ 3.11. Resztę launcher zrobi sam na **macOS, Linuksie i Windows**.
+Serwer może działać na dowolnym komputerze w domowej sieci: PC, Macu albo Raspberry Pi (Linux).
 
 **macOS / Linux**
 
@@ -181,6 +340,8 @@ Na każdym systemie można też uruchomić launcher bezpośrednio: `python run.p
 3. Tworzy `.venv` z układem właściwym dla systemu (`.venv/bin` albo `.venv\Scripts`).
    Jeśli `.venv` jest uszkodzone albo skopiowane z innego systemu, tworzy je od nowa.
 4. Instaluje paczki z `requirements.txt`. Przy zmianie tego pliku instaluje je ponownie (pamięta skrót pliku).
+   Potem, osobno, opcjonalną obsługę Bluetooth z `requirements-ble.txt` (`bleak`). Błąd tej instalacji tylko wypisuje
+   uwagę: panel startuje bez Bluetooth, a launcher spróbuje ponownie po 24 h albo po zmianie pliku.
 5. Uruchamia serwer z UTF-8 na konsoli, więc polskie znaki i ☕ nie wywracają go na Windows.
 
 Launcher nie instaluje sam Pythona ani pakietów systemowych. Jeśli czegoś brakuje, podaje gotowe polecenie dla danego systemu:
@@ -238,24 +399,35 @@ Opcje: `--port 8765`, `--machine JuraE8`, `--store <credentials.json>`, `--data 
 
 ```
 run.py               launcher: wykrywa system, tworzy .venv, instaluje paczki, startuje serwer
+requirements-ble.txt opcjonalnie bleak (Bluetooth w kreatorze konfiguracji)
 run.sh / run.bat     nakładki uruchamiające run.py na macOS/Linux i Windows
+tools/check_locales.py  kompletność słowników (klucze, zmienne, liczba mnoga)
 docs/screenshots/    zrzuty ekranu do README (symulator)
 web/                 SPA bez frameworka i bez CDN (działa offline)
   icons/             ikona panelu (icon.svg) i jej wersje PNG dla iPhone'a, Androida i przeglądarki
-  js/app.js          widoki, edytor, parzenie, statystyki, kreator konserwacji, konsola komend
-  js/drinks.js       parametryczne ilustracje SVG 12 napojów EF1120
-  js/i18n.js         polskie nazwy alertów, stanów i ustawień
+  js/app.js          widoki, edytor, parzenie, statystyki, kreatory (konfiguracji i konserwacji), konsola
+  js/drinks.js       parametryczne ilustracje SVG napojów (nazwy wszystkich napojów ekspresów V2)
+  js/i18n.js         nazwy alertów, stanów, ustawień i procesów (przez słowniki)
+  js/tr.js           tłumaczenia: tr(), liczba mnoga, daty, wybór języka
+  js/locales/        słowniki pl.js, en.js, de.js
 server/
   app.py             serwer HTTP (stdlib), API JSON, statyczne pliki
+  messages.py        kody komunikatów dla panelu (code + params) i ich polskie teksty
   gateway.py         JEDNO połączenie z modułem, kolejka, zadania parzenia
+  provision.py       kreator: stan Bluetooth, skan, zadanie konfiguracji WiFi, symulowany moduł
+  ble_probe.py       skan Bluetooth tylko do odczytu, uruchamiany w osobnym procesie
   profiles.py        profile + kawy w data/profiles.json (zapis atomowy), kolejność, kopia zapasowa
   history.py         historia parzeń w data/history.jsonl (jedna linia JSON na parzenie)
 ```
 
-**Dlaczego „gateway”:** moduł Smart Connect przyjmuje tylko jedno połączenie i zrywa szybkie,
+**Dlaczego „gateway”:** moduł WiFi Connect przyjmuje tylko jedno połączenie i zrywa szybkie,
 kolejne połączenia (`Connection reset by peer`). Serwer trzyma więc jedno połączenie, szereguje
 komendy i rozłącza się po 20 s bezczynności, żeby aplikacja J.O.E. w telefonie też mogła się
 połączyć. W trakcie parzenia inne komendy dostają `409` (ekspres zajęty).
+
+**Komunikaty serwera:** błędy i komunikaty zadań mają obok polskiego tekstu `code` i `params`
+(np. `{"error": "…", "code": "busy_job", "params": {"title": "Latte"}}`). Panel tłumaczy znane kody,
+a resztę, np. angielskie błędy biblioteki, pokazuje bez zmian.
 
 ## Bezpieczeństwo
 
@@ -269,6 +441,11 @@ połączyć. W trakcie parzenia inne komendy dostają `409` (ekspres zajęty).
 - Każde żądanie zmieniające stan wymaga nagłówka `X-Jura-App: 1`.
   Inne strony nie mogą go wysłać bez preflightu CORS, na który serwer nie odpowiada. Chroni to przed CSRF.
 - `auth_hash` z parowania nigdy nie trafia do przeglądarki.
+- Hasło WiFi z kreatora (dziś tylko w trybie symulacji) idzie z żądania prosto do modułu. Serwer go nie zapisuje,
+  nie loguje, nie trzyma w zadaniu i nie zwraca w API. Panel działa po HTTP, więc hasło wpisane na telefonie
+  przechodzi przez sieć domową otwartym tekstem; wysyłka wymaga `confirm: true`.
+- Skan Bluetooth tylko słucha rozgłoszeń. Działa w osobnym procesie, więc odmowa uprawnień przez system
+  nie wyłączy serwera.
 - Parowanie z panelu przyjmuje tylko prywatne adresy IPv4 i wymaga `confirm: true`.
 - Komendy, które coś zmieniają (parzenie, konserwacja, zapis ustawień, WiFi), wymagają
   potwierdzenia w oknie z ostrzeżeniem biblioteki. Serwer przyjmuje je tylko z `confirm: true`.
@@ -282,12 +459,16 @@ połączyć. W trakcie parzenia inne komendy dostają `409` (ekspres zajęty).
 
 | Obszar | Status |
 |---|---|
-| Odczyt stanu, liczników, statystyk, ustawień | ✅ sprawdzone na Twoim E8 |
+| Odczyt stanu, liczników, statystyk, ustawień | ✅ sprawdzone na E8 (ED) |
+| Inne ekspresy z WiFi Connect V2 | ⚠️ profile z biblioteki, sprawdzone tylko na symulatorze (np. X4, S8) |
 | Parzenie bez opcji dodatkowych | ✅ sprawdzone w bibliotece na S8/E6 · na E8 jeszcze nie uruchamiane |
 | Opcje Lightbrew / Sweet foam | ⚠️ **eksperymentalne**: E8 używa 17-bajtowego przepisu, którego nie testowano na sprzęcie; symulator go odrzuca |
 | Parametr „przerwa mleko → kawa” | ⚠️ eksperymentalny (oznaczony w edytorze) |
 | Interaktywne kroki procesów (kreator konserwacji), PMode, timer, języki | ⚠️ eksperymentalne, testowane tylko na symulatorze |
 | Parowanie z panelu (przycisk „Sparuj ekspres”) | ⚠️ testowane tylko na symulatorze |
+| Kreator konfiguracji | 🧪 tylko w trybie symulacji (włączany w Ustawieniach); na prawdziwym ekspresie ukryty |
+| Przesłanie danych WiFi przez Bluetooth | ❌ jeszcze niedostępne: protokół modułu nieznany; działa tylko na symulowanym module |
+| Rozpoznawanie modelu przy parowaniu | ⚠️ testowane z symulowaną odpowiedzią modułu, nie na prawdziwym ekspresie |
 | `language-download` | ❌ celowo niedostępne w panelu (wymaga pliku S-record) |
 | Aktualizacja firmware modułu (OTA) | ❌ pominięta, bo grozi trwałym uszkodzeniem modułu |
 
@@ -301,6 +482,27 @@ restart z zapisanymi poświadczeniami. Układ sprawdzono pod kątem przepełnie�
 
 Dolny pasek, statystyki, kreator konserwacji, link do kawy, duplikowanie, kolejność i import kopii sprawdzono
 na symulatorze w Chrome przy 1280, 1024, 820, 390, 375 i 360 px, także w trybie bez parowania.
+
+Kreator konfiguracji (w trybie symulacji) sprawdzono w Chrome na serwerze bez parowania, po polsku, angielsku i niemiecku,
+przy 1280, 390 i 360 px: samoczynne otwarcie, zmiana języka w kreatorze, „Pomiń” i zamknięcie (kreator wraca
+dopiero w nowej sesji), wejście z banera i z Ustawień, nieudane parowanie z „Spróbuj ponownie”,
+udane parowanie (odpowiedź serwera symulowana w teście) i założenie pierwszego profilu.
+
+Na prawdziwym serwerze (z `bleak` i bez) sprawdzono, że kreatora nie ma w żadnym widoku, a jego API odpowiada
+`setup_disabled`. We wbudowanym symulatorze sprawdzono przełącznik w Ustawieniach i pełną ścieżkę z próbnym parowaniem.
+Kroki Bluetooth i WiFi sprawdzono w Chrome po polsku, angielsku i niemiecku (1280, 390 i 360 px):
+pełna ścieżka na symulowanym module aż do prawdziwego parowania z symulatorem ekspresu, ekspres niepojawiający się
+w sieci, anulowanie w trakcie łączenia, za krótkie hasło, wyłączony Bluetooth, brak paczki `bleak` i prawdziwy Bluetooth
+na tym Macu (Bluetooth nie odpowiedział, najpewniej z braku zgody systemu: komunikat i wskazówka). Hasło testowe nie pojawiło się w logu serwera, w plikach danych,
+w `/api/jobs`, `/api/gateway`, `/api/setup/status` ani w pamięci przeglądarki.
+
+Wersje językowe sprawdzono na symulatorze w Chrome:
+
+- Polski wygląda tak samo jak przed tłumaczeniem (porównanie tekstu wszystkich widoków i okien przy 1280 i 360 px).
+- Angielski i niemiecki przy 1280, 390 i 360 px: bez polskich tekstów, bez surowych kluczy i bez poziomego przewijania.
+- Zmiana języka działa bez przeładowania i zostaje po odświeżeniu.
+- Parzenie i błędy serwera pokazują komunikaty w wybranym języku.
+- Nazwy napojów sprawdzono na profilach S8 (EF1091) i X4 (EF1105).
 
 Launcher (`run.py`) sprawdzono na macOS: start bez `.venv`, ponowna instalacja po zmianie `requirements.txt`,
 odbudowa uszkodzonego `.venv` i start ze starszego Pythona 3.9 (launcher sam znalazł 3.14).

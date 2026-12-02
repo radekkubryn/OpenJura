@@ -18,6 +18,9 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from jura_connect import discovery
+from jura_connect.profile import lookup_by_article_number
+
 from jura_connect import (
     CommandError,
     CredentialStore,
@@ -30,6 +33,9 @@ from jura_connect import (
     load_profile,
     run_named,
 )
+
+from . import messages
+from .messages import coded
 
 # Secrets that must never leave the server.
 _SECRET_KEYS = {"auth_hash", "pin", "new_hash"}
@@ -62,11 +68,11 @@ BUSY_WAIT_SECONDS = 8.0
 PAIR_TIMEOUT_SECONDS = 120.0
 DEFAULT_PORT = 51515
 
-# Handshake states from jura_connect's _classify(), in Polish for the UI.
+# Handshake states from jura_connect's _classify() -> message codes for the UI.
 _PAIR_REFUSALS = {
-    "WRONG_PIN": "Ekspres odrzucił parowanie: nieprawidłowy lub brakujący PIN.",
-    "WRONG_HASH": "Ekspres odrzucił parowanie (WRONG_HASH). Spróbuj ponownie.",
-    "ABORTED": "Parowanie anulowano na ekspresie.",
+    "WRONG_PIN": "pair_wrong_pin",
+    "WRONG_HASH": "pair_wrong_hash",
+    "ABORTED": "pair_aborted",
 }
 
 
@@ -115,10 +121,31 @@ class Job:
     state: str = "queued"  # queued | running | done | cancelled | error
     frames: list[dict[str, Any]] = field(default_factory=list)
     message: str = ""
+    # Message code and parameters for the panel's translations (server/messages.py);
+    # None for raw texts (library errors), which the panel shows as they are.
+    code: str | None = None
+    params: dict[str, str] = field(default_factory=dict)
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
     cancel_requested: bool = False
     meta: dict[str, Any] = field(default_factory=dict)
+
+    def say(self, code: str, **params: Any) -> None:
+        """Set a coded message (translated by the panel)."""
+        self.params = {k: str(v) for k, v in params.items()}
+        self.code, self.message = code, messages.text(code, **self.params)
+
+    def say_raw(self, message: str) -> None:
+        """Set an untranslated message, e.g. a library error."""
+        self.code, self.params, self.message = None, {}, message
+
+    def say_exc(self, exc: BaseException) -> None:
+        """The exception's own message code when it has one, else ``Type: text``."""
+        own = messages.fields(exc)
+        if own:
+            self.say(own["code"], **own["params"])
+        else:
+            self.say_raw(f"{type(exc).__name__}: {exc}")
 
     def to_dict(self) -> dict[str, Any]:
         last = self.frames[-1] if self.frames else None
@@ -129,6 +156,8 @@ class Job:
             "product": self.product,
             "state": self.state,
             "message": self.message,
+            "code": self.code,
+            "params": self.params,
             "frames": self.frames[-40:],
             "last": last,
             "started_at": self.started_at,
@@ -227,9 +256,7 @@ class Gateway:
 
     def _require_paired(self) -> None:
         if not self.paired:
-            raise NotPairedError(
-                "Ten komputer nie jest jeszcze sparowany z ekspresem. Użyj przycisku „Sparuj ekspres”."
-            )
+            raise coded(NotPairedError, "not_paired")
 
     def on_job_done(self, callback: Callable[[Job], None]) -> None:
         self._on_job_done.append(callback)
@@ -277,13 +304,10 @@ class Gateway:
                 continue
             if result.state != "CORRECT":
                 client.close()
-                raise CommandError(
-                    f"Ekspres odrzucił połączenie ({result.state}). "
-                    "Może być potrzebne ponowne parowanie."
-                )
+                raise coded(CommandError, "conn_refused", state=result.state)
             self._client = client
             return client
-        raise ConnectionError(f"Nie udało się połączyć z ekspresem: {last_error}")
+        raise coded(ConnectionError, "connect_failed", detail=last_error)
 
     def _idle_closer(self) -> None:
         while True:
@@ -305,8 +329,11 @@ class Gateway:
     def _acquire(self) -> None:
         if not self._lock.acquire(timeout=BUSY_WAIT_SECONDS):
             job = self._active_job
-            what = f" ({job.title})" if job else ""
-            raise BusyError(f"Ekspres jest zajęty{what}. Spróbuj za chwilę.")
+            if job and job.kind == "pair":
+                raise coded(BusyError, "busy_pairing")
+            if job:
+                raise coded(BusyError, "busy_job", title=job.title)
+            raise coded(BusyError, "busy")
 
     # -- commands ----------------------------------------------------------
     def run(
@@ -318,7 +345,7 @@ class Gateway:
         timeout: float = 8.0,
     ) -> dict[str, Any]:
         if name in UNSUPPORTED_COMMANDS:
-            raise CommandError(f"{name}: {UNSUPPORTED_COMMANDS[name]}")
+            raise coded(CommandError, "unsupported", name=name, reason=UNSUPPORTED_COMMANDS[name])
         spec = get_command(name)
         self._require_paired()
         self._acquire()
@@ -408,6 +435,10 @@ class Gateway:
     def active_job(self) -> Job | None:
         return self._active_job
 
+    def register_job(self, job: Job) -> None:
+        """Track a job that does not hold the dongle (e.g. WiFi setup over Bluetooth)."""
+        self._jobs[job.id] = job
+
     def validate_brew(self, args: list[str]) -> str:
         """Build the recipe exactly as ``brew`` would, without sending it.
 
@@ -464,16 +495,21 @@ class Gateway:
         new credentials (it saves them to the store) and the gateway switches
         to them in place, so the running app needs no restart.
         """
-        if self.mode == "simulator":
-            raise CommandError("Symulator nie wymaga parowania.")
+        # The built-in simulator keeps its own pairing. The setup wizard (simulation only) may
+        # run a trial pairing against the simulated module's machine on this computer: a real
+        # handshake, nothing saved, the gateway stays on the built-in simulator. A machine
+        # elsewhere on the network is never contacted from the simulator.
+        trial = self.mode == "simulator"
+        if trial and not host.startswith("127."):
+            raise coded(CommandError, "sim_no_pair")
         self._acquire()  # released by the worker thread
         job = Job(id=uuid.uuid4().hex[:12], kind="pair", title="Parowanie", meta={"address": f"{host}:{port}"})
         job.state = "running"
-        job.message = "Łączę z modułem WiFi ekspresu…"
+        job.say("pair_connecting")
         self._jobs[job.id] = job
         self._active_job = job
         threading.Thread(
-            target=self._pair_worker, args=(job, host, port, pin, persist), daemon=True
+            target=self._pair_worker, args=(job, host, port, pin, persist, trial), daemon=True
         ).start()
         return job
 
@@ -486,6 +522,29 @@ class Gateway:
             except OSError:
                 pass
 
+    @staticmethod
+    def detect_machine_type(host: str) -> tuple[str, str] | None:
+        """(EF profile code, model name) from the dongle's article number, if the library knows it.
+
+        Every JURA machine with a WiFi Connect module answers the same UDP probe
+        the J.O.E. app sends; its article number maps to a machine profile in the
+        catalogue that ships with jura-connect (the J.O.E. app's own list).
+        """
+        try:
+            machine = discovery.probe(host, timeout=3)
+        except OSError:
+            return None
+        if machine is None or not machine.article_number:
+            return None
+        entry = lookup_by_article_number(machine.article_number)
+        if entry is None:
+            return None
+        try:
+            load_profile(entry.ef_code)
+        except Exception:  # catalogue lists it, but no XML profile ships for it
+            return None
+        return entry.ef_code, entry.friendly_name
+
     def _pair_worker(
         self,
         job: Job,
@@ -493,46 +552,57 @@ class Gateway:
         port: int,
         pin: str,
         persist: Callable[[dict[str, Any]], None],
+        trial: bool = False,
     ) -> None:
         conn_id = JuraClient.random_conn_id()
-        client = JuraClient(host, port=port, conn_id=conn_id, pin=pin, profile=self.profile)
+        detected = None if trial else self.detect_machine_type(host)
+        machine_type = detected[0] if detected else self.machine_type
+        profile = load_profile(machine_type) if detected else self.profile
+        if detected:
+            job.meta["model"] = detected[1]
+            job.say("pair_detected", model=detected[1], ef=detected[0])
+        client = JuraClient(host, port=port, conn_id=conn_id, pin=pin, profile=profile)
         self._pair_client = client
         try:
             # The dongle takes one session at a time: hang up our own first.
             self._drop_client()
             if job.cancel_requested:
-                job.state, job.message = "cancelled", "Anulowano parowanie."
+                job.state = "cancelled"
+                job.say("pair_cancelled")
                 return
 
             def prompt(_msg: str) -> None:
-                job.message = "Naciśnij OK na ekspresie, aby zaakceptować ten komputer."
+                job.say("pair_press_ok")
                 job.frames.append({"state": "WAIT_OK", "t": time.time()})
 
             try:
                 result = client.pair(timeout=PAIR_TIMEOUT_SECONDS, on_user_prompt=prompt)
             except PairingTimeout:
                 job.state = "error"
-                job.message = (
-                    f"Nikt nie potwierdził parowania na ekspresie w ciągu "
-                    f"{PAIR_TIMEOUT_SECONDS:.0f} s. Spróbuj ponownie."
-                )
+                job.say("pair_timeout", seconds=f"{PAIR_TIMEOUT_SECONDS:.0f}")
                 return
             except (HandshakeError, OSError) as exc:
                 if job.cancel_requested:
-                    job.state, job.message = "cancelled", "Anulowano parowanie."
+                    job.state = "cancelled"
+                    job.say("pair_cancelled")
                 else:
                     job.state = "error"
-                    job.message = f"Nie udało się połączyć z ekspresem {host}:{port}: {exc}"
+                    job.say("pair_connect_failed", address=f"{host}:{port}", detail=exc)
                 return
             if result.state != "CORRECT":
                 job.state = "error"
-                job.message = _PAIR_REFUSALS.get(
-                    result.state, f"Ekspres odrzucił parowanie ({result.state})."
-                )
+                if result.state in _PAIR_REFUSALS:
+                    job.say(_PAIR_REFUSALS[result.state])
+                else:
+                    job.say("pair_refused", state=result.state)
                 return
             if not result.new_hash:
                 job.state = "error"
-                job.message = "Ekspres przyjął połączenie, ale nie wydał klucza. Spróbuj ponownie."
+                job.say("pair_no_key")
+                return
+            if trial:
+                job.state = "done"
+                job.say("pair_trial_done")
                 return
             creds = {
                 "host": host,
@@ -540,22 +610,24 @@ class Gateway:
                 "conn_id": conn_id,
                 "auth_hash": result.new_hash,
                 "pin": pin,
-                "machine_type": self.machine_type,
+                "machine_type": machine_type,
             }
             saved = True
             try:
                 persist(creds)
             except Exception as exc:  # still usable until restart
                 saved = False
-                job.message = f"Sparowano, ale nie zapisano poświadczeń: {exc}"
+                job.say("pair_not_saved", detail=exc)
             self.host, self.port, self.conn_id = host, port, conn_id
             self._auth_hash, self._pin = result.new_hash, pin
+            self.machine_type, self.profile = machine_type, profile
             self.mode = "machine"
             job.state = "done"
             if saved:
-                job.message = "Sparowano! Ten komputer może teraz sterować ekspresem."
+                job.say("pair_done")
         except Exception as exc:  # surfaced to the UI, never swallowed
-            job.state, job.message = "error", f"{type(exc).__name__}: {exc}"
+            job.state = "error"
+            job.say_exc(exc)
         finally:
             self._pair_client = None
             try:
@@ -576,36 +648,31 @@ class Gateway:
         try:
             client = self._ensure_client()
             job.state = "running"
-            job.message = "Wysyłam przepis do ekspresu…"
+            job.say("brew_sending")
             reply = str(run_named(client, "brew", args, timeout=10, allow_destructive=True).value)
             # "@tp" accepts; "@tp:00" is the machine's ACK-and-ignore rejection
             # and "@an:error" a refusal — neither is followed by progress frames.
             ack = reply.strip().lower()
             if not ack.startswith("@tp") or ack.startswith("@tp:00"):
                 job.state = "error"
-                job.message = (
-                    f"Ekspres odrzucił przepis ({reply}). Nic nie zostało zaparzone — "
-                    "spróbuj bez opcji Lightbrew/Sweet foam lub z innymi parametrami."
-                )
+                job.say("brew_rejected", reply=reply)
                 return
-            job.message = f"Ekspres przyjął zamówienie ({reply})"
+            job.say("brew_accepted", reply=reply)
             deadline = time.monotonic() + 240
             finished = False
             while not finished and time.monotonic() < deadline:
                 if job.cancel_requested:
                     # Stay non-terminal until the machine answers, so pollers
                     # see the final message together with the final state.
-                    job.message = "Przerywam…"
+                    job.say("brew_cancelling")
                     try:
                         run_named(client, "cancel", [], timeout=12)
-                        message = "Przerwano parzenie (@TG:FF potwierdzone)"
+                        outcome = "brew_cancelled"
                     except TimeoutError:
-                        message = (
-                            "Wysłano @TG:FF, ale ekspres nie potwierdził. "
-                            "Sprawdź, czy napój się zatrzymał."
-                        )
+                        outcome = "brew_cancel_unconfirmed"
                         self._drop_client()
-                    job.message, job.state = message, "cancelled"
+                    job.say(outcome)
+                    job.state = "cancelled"
                     break
                 for p in client.iter_progress(timeout=1.0):
                     job.frames.append(_progress_dict(p))
@@ -617,16 +684,19 @@ class Gateway:
             if job.state == "running":
                 if finished:
                     job.state = "done"
-                    job.message = "Gotowe — smacznego!"
+                    job.say("brew_done")
                 else:
                     job.state = "done"
-                    job.message = "Brak potwierdzenia ENJOY w czasie 4 min — sprawdź ekspres."
-        except DestructiveCommandError as exc:
-            job.state, job.message = "error", str(exc)
-        except CommandError as exc:
-            job.state, job.message = "error", str(exc)
+                    job.say("brew_no_enjoy")
+        except (DestructiveCommandError, CommandError) as exc:
+            job.state = "error"
+            if messages.fields(exc):
+                job.say_exc(exc)
+            else:
+                job.say_raw(str(exc))
         except Exception as exc:  # surfaced to the UI, never swallowed
-            job.state, job.message = "error", f"{type(exc).__name__}: {exc}"
+            job.state = "error"
+            job.say_exc(exc)
             self._drop_client()
         finally:
             job.finished_at = time.time()

@@ -66,8 +66,8 @@
           },
           "preselections": [],
           "note": "",
-          "brews": 0,
-          "last_brewed": null
+          "brews": 1,
+          "last_brewed": 1796221837.955746
         },
         {
           "id": "470e145b1f",
@@ -82,7 +82,8 @@
           "brews": 0,
           "last_brewed": null
         }
-      ]
+      ],
+      "brews": 1
     },
     {
       "id": "6545e04381",

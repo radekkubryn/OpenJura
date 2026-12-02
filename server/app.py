@@ -43,8 +43,11 @@ from jura_connect import (
 )
 
 from .gateway import DEFAULT_PORT, BusyError, Gateway, Job, NotPairedError
+from . import messages
 from .history import HistoryStore
+from .messages import coded
 from .profiles import ProfileStore, ValidationError
+from .provision import ProvisionError, Setup, make_transport
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -88,6 +91,8 @@ class App:
         history: HistoryStore | None = None,
     ) -> None:
         self.gateway = gateway
+        # main() swaps in the simulated module for --simulate-setup.
+        self.setup = Setup(make_transport(None), gateway)
         self.profiles = profiles
         self.history = history
         self.port = port
@@ -108,6 +113,9 @@ class App:
         if job.kind == "brew" and job.state in ("done", "cancelled", "error") and self.history:
             self._record_history(job)
         if job.kind == "pair" and job.state == "done":
+            # The paired model may differ from the one the server started with.
+            self.catalogue = self.gateway.catalogue()
+            self.products = {p["name"]: p for p in self.catalogue["products"]["products"]}
             threading.Thread(target=self.probe_device, daemon=True).start()
 
     def _record_history(self, job: Job) -> None:
@@ -173,7 +181,7 @@ class App:
     def save_pairing(self, creds: dict[str, Any]) -> None:
         """Persist a fresh pairing the same way ``jura-connect pair`` does."""
         if self.credentials is None:
-            raise RuntimeError("brak magazynu poświadczeń")
+            raise coded(RuntimeError, "no_credentials_store")
         address = creds["host"] if creds["port"] == DEFAULT_PORT else f"{creds['host']}:{creds['port']}"
         self.credentials.put(
             MachineCredentials(
@@ -211,12 +219,12 @@ class App:
     def brew_args(self, product: str, params: dict[str, Any], presel: list[str]) -> list[str]:
         definition = self.products.get(product)
         if definition is None:
-            raise ValidationError(f"Nieznany napój: {product}")
+            raise coded(ValidationError, "unknown_product", product=product)
         keys = {p["kind"]: p["cli_keys"][0] for p in definition["params"]}
         args = []
         for kind, value in params.items():
             if kind not in keys:
-                raise ValidationError(f"{product}: parametr {kind} nie jest dostępny")
+                raise coded(ValidationError, "param_unavailable", product=product, kind=kind)
             args.append(f"{keys[kind]}={value}")
         return args + [str(p) for p in presel]
 
@@ -242,6 +250,20 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, message: str, **extra: Any) -> None:
         self._send(status, {"error": message, **extra})
 
+    def _coded(self, status: int, code: str, **params: Any) -> None:
+        """An error with a message code the panel translates (server/messages.py)."""
+        params = {k: str(v) for k, v in params.items()}
+        self._error(status, messages.text(code, **params), code=code, params=params)
+
+    def _exc(self, status: int, exc: BaseException, wrap: str | None = None, **extra: Any) -> None:
+        """An error from an exception: its own code if it has one, else ``wrap`` around its text."""
+        own = messages.fields(exc)
+        if own:
+            return self._error(status, str(exc), **own, **extra)
+        if wrap:
+            return self._coded(status, wrap, detail=exc)
+        self._error(status, str(exc), **extra)
+
     def _host_ok(self) -> bool:
         host = (self.headers.get("Host") or "").strip().lower()
         name, sep, port = host.rpartition(":")
@@ -261,45 +283,47 @@ class Handler(BaseHTTPRequestHandler):
     def _body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
         if length > 1_000_000:  # a profile backup is the largest body, a few KB
-            raise ValidationError("Za duże żądanie")
+            raise coded(ValidationError, "body_too_large")
         if not length:
             return {}
         data = json.loads(self.rfile.read(length) or b"{}")
         if not isinstance(data, dict):
-            raise ValidationError("Oczekiwano obiektu JSON")
+            raise coded(ValidationError, "expected_object")
         return data
 
     def _dispatch(self, method: str) -> None:
         path = urlparse(self.path).path
         if not self._client_ok():
-            return self._error(HTTPStatus.FORBIDDEN, "Dostęp tylko z sieci lokalnej")
+            return self._coded(HTTPStatus.FORBIDDEN, "lan_only")
         if not self._host_ok():
-            return self._error(HTTPStatus.FORBIDDEN, "Niedozwolony Host")
+            return self._coded(HTTPStatus.FORBIDDEN, "bad_host")
         if not path.startswith("/api/"):
             return self._static(path) if method == "GET" else self._error(404, "Not found")
         if method != "GET" and self.headers.get("X-Jura-App") != "1":
-            return self._error(HTTPStatus.FORBIDDEN, "Brak nagłówka X-Jura-App")
+            return self._coded(HTTPStatus.FORBIDDEN, "no_app_header")
         try:
             body = self._body() if method != "GET" else {}
             for pattern, verb, handler in ROUTES:
                 m = re.fullmatch(pattern, path)
                 if m and verb == method:
                     return handler(self, body, *m.groups())
-            self._error(404, "Nieznany endpoint")
+            self._coded(404, "unknown_endpoint")
         except BusyError as exc:
-            self._error(HTTPStatus.CONFLICT, str(exc))
+            self._exc(HTTPStatus.CONFLICT, exc)
         except NotPairedError as exc:
-            self._error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc), needs_pairing=True)
+            self._exc(HTTPStatus.SERVICE_UNAVAILABLE, exc, needs_pairing=True)
         except DestructiveCommandError as exc:
-            self._error(HTTPStatus.PRECONDITION_REQUIRED, str(exc), needs_confirm=True)
+            self._exc(HTTPStatus.PRECONDITION_REQUIRED, exc, needs_confirm=True)
         except (CommandError, ValidationError, json.JSONDecodeError) as exc:
-            self._error(HTTPStatus.BAD_REQUEST, str(exc))
+            self._exc(HTTPStatus.BAD_REQUEST, exc)
+        except ProvisionError as exc:
+            self._exc(HTTPStatus.CONFLICT, exc)
         except KeyError as exc:
-            self._error(HTTPStatus.NOT_FOUND, f"Nie znaleziono: {exc}")
+            self._exc(HTTPStatus.NOT_FOUND, exc, wrap="not_found")
         except TimeoutError as exc:
-            self._error(HTTPStatus.GATEWAY_TIMEOUT, f"Ekspres nie odpowiedział: {exc}")
+            self._exc(HTTPStatus.GATEWAY_TIMEOUT, exc, wrap="timeout")
         except (ConnectionError, OSError) as exc:
-            self._error(HTTPStatus.BAD_GATEWAY, f"Błąd połączenia z ekspresem: {exc}")
+            self._exc(HTTPStatus.BAD_GATEWAY, exc, wrap="connection")
 
     def do_GET(self) -> None:
         self._dispatch("GET")
@@ -338,6 +362,8 @@ class Handler(BaseHTTPRequestHandler):
                 "mode": gw.mode,
                 "paired": gw.paired,
                 "can_pair": gw.mode != "simulator",
+                # The setup wizard is a simulation-only feature for now (never on a real machine).
+                "setup_wizard": self.app.setup.enabled,
                 "label": gw.label,
                 "address": f"{gw.host}:{gw.port}" if gw.paired else "",
                 "machine_type": gw.machine_type,
@@ -366,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
         name = str(body.get("name") or "")
         args = [str(a) for a in body.get("args") or []]
         if name == "brew":
-            raise ValidationError("Parzenie idzie przez /api/brew (podgląd postępu i anulowanie)")
+            raise coded(ValidationError, "brew_via_api")
         timeout = float(body.get("timeout") or 10)
         result = self.app.gateway.run(
             name, args, allow_destructive=bool(body.get("confirm")), timeout=min(timeout, 300)
@@ -375,7 +401,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def brew(self, body: dict[str, Any]) -> None:
         if not body.get("confirm"):
-            raise DestructiveCommandError("Parzenie wymaga potwierdzenia (confirm: true)")
+            raise coded(DestructiveCommandError, "brew_confirm")
         product = str(body.get("product") or "")
         args = self.app.brew_args(
             product, body.get("params") or {}, list(body.get("preselections") or [])
@@ -393,22 +419,31 @@ class Handler(BaseHTTPRequestHandler):
     def pair_discover(self, _body: dict[str, Any]) -> None:
         """UDP broadcast scan, the same one the J.O.E. app sends. No prompt on the machine."""
         if self.app.gateway.mode == "simulator":
-            raise ValidationError("Symulator nie wymaga parowania")
+            address = self.app.setup.simulated_machine() if self.app.setup.enabled else None
+            if address is None:
+                raise coded(ValidationError, "sim_no_pair")
+            return self._send(200, {"machines": [{"address": address, "name": "JURA E8", "fw": ""}]})
         found = []
         try:
             for m in discovery.discover(timeout=3.0):
                 found.append({"address": m.address, "name": m.name, "fw": m.fw})
         except OSError as exc:
-            return self._send(200, {"machines": found, "warning": f"Skanowanie sieci nie powiodło się: {exc}"})
+            params = {"detail": str(exc)}
+            return self._send(200, {
+                "machines": found,
+                "warning": messages.text("scan_failed", **params),
+                "warning_code": "scan_failed",
+                "warning_params": params,
+            })
         self._send(200, {"machines": found})
 
     def pair_start(self, body: dict[str, Any]) -> None:
         host, port = _parse_address(str(body.get("address") or ""))
         pin = str(body.get("pin") or "").strip()
         if pin and not re.fullmatch(r"[0-9A-Za-z]{1,16}", pin):
-            raise ValidationError("PIN może zawierać tylko cyfry i litery (maks. 16 znaków)")
+            raise coded(ValidationError, "pin_invalid")
         if not body.get("confirm"):
-            raise DestructiveCommandError("Parowanie wymaga potwierdzenia (confirm: true)")
+            raise coded(DestructiveCommandError, "pair_confirm")
         job = self.app.gateway.start_pairing(host, port, pin, self.app.save_pairing)
         self._send(202, job.to_dict())
 
@@ -423,6 +458,42 @@ class Handler(BaseHTTPRequestHandler):
         if job is None:
             raise KeyError(job_id)
         self._send(200, job.to_dict())
+
+    # -- API: setup wizard (Bluetooth, WiFi details) -----------------------------
+    def _setup_enabled(self) -> None:
+        if not self.app.setup.enabled:
+            raise coded(ProvisionError, "setup_disabled")
+
+    def setup_status(self, _body: dict[str, Any]) -> None:
+        """Cached; a fresh Bluetooth check runs in the background (state "checking")."""
+        self._setup_enabled()
+        self._send(200, self.app.setup.status())
+
+    def setup_check(self, _body: dict[str, Any]) -> None:
+        self._setup_enabled()
+        self._send(200, self.app.setup.status(refresh=True))
+
+    def setup_scan(self, _body: dict[str, Any]) -> None:
+        """Read-only BLE scan (about 6 s): what nearby devices advertise. Nothing is sent."""
+        self._setup_enabled()
+        self._send(200, {"devices": self.app.setup.scan()})
+
+    def setup_provision(self, body: dict[str, Any]) -> None:
+        self._setup_enabled()
+        device = str(body.get("device") or "").strip()
+        ssid = str(body.get("ssid") or "")
+        password = body.get("password")
+        password = password if isinstance(password, str) else ""
+        if not device:
+            raise coded(ValidationError, "prov_device_required")
+        if not 1 <= len(ssid.encode("utf-8")) <= 32:
+            raise coded(ValidationError, "ssid_invalid")
+        if password and not 8 <= len(password) <= 63:
+            raise coded(ValidationError, "password_invalid")
+        if not body.get("confirm"):
+            raise coded(DestructiveCommandError, "prov_confirm")
+        job = self.app.setup.start_provision(device, ssid, password)
+        self._send(202, job.to_dict())
 
     # -- API: profiles -------------------------------------------------------------
     def profiles_list(self, _body: dict[str, Any]) -> None:
@@ -451,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
     def drinks_order(self, body: dict[str, Any], pid: str) -> None:
         ids = body.get("ids")
         if not isinstance(ids, list):
-            raise ValidationError("Oczekiwano listy 'ids'")
+            raise coded(ValidationError, "expected_ids")
         self._send(200, self.app.profiles.reorder_drinks(pid, ids))
 
     def profiles_export(self, _body: dict[str, Any]) -> None:
@@ -482,6 +553,10 @@ ROUTES = [
     (r"/api/brew", "POST", Handler.brew),
     (r"/api/pair/discover", "POST", Handler.pair_discover),
     (r"/api/pair", "POST", Handler.pair_start),
+    (r"/api/setup/status", "GET", Handler.setup_status),
+    (r"/api/setup/check", "POST", Handler.setup_check),
+    (r"/api/setup/scan", "POST", Handler.setup_scan),
+    (r"/api/setup/provision", "POST", Handler.setup_provision),
     (rf"/api/jobs/{_ID}", "GET", Handler.job),
     (rf"/api/jobs/{_ID}/cancel", "POST", Handler.cancel),
     (r"/api/profiles", "GET", Handler.profiles_list),
@@ -594,13 +669,13 @@ def _parse_address(raw: str) -> tuple[str, int]:
     try:
         ip = ipaddress.IPv4Address(host)
     except ValueError:
-        raise ValidationError("Podaj adres IPv4 ekspresu, np. 192.168.1.42") from None
+        raise coded(ValidationError, "address_invalid") from None
     if not (ip.is_private or ip.is_loopback or ip.is_link_local):
-        raise ValidationError("Ekspres musi być w sieci lokalnej (adres prywatny)")
+        raise coded(ValidationError, "address_not_local")
     port = DEFAULT_PORT
     if port_s:
         if not port_s.isdigit() or not 0 < int(port_s) < 65536:
-            raise ValidationError("Nieprawidłowy port")
+            raise coded(ValidationError, "port_invalid")
         port = int(port_s)
     return str(ip), port
 
@@ -659,6 +734,13 @@ def main(argv: list[str] | None = None) -> int:
         "--machine-type", default="EF1120", help="profil ekspresu (symulator i nowe parowanie)"
     )
     parser.add_argument("--data", default=str(DATA), help="katalog na profile.json i historię parzeń")
+    parser.add_argument(
+        "--simulate-setup",
+        nargs="?",
+        const="ok",
+        choices=["ok", "no-bluetooth", "join-fail"],
+        help="symulowany moduł WiFi w kreatorze konfiguracji (testy, zrzuty ekranu)",
+    )
     args = parser.parse_args(argv)
 
     if args.simulator:
@@ -666,6 +748,16 @@ def main(argv: list[str] | None = None) -> int:
         data_file = Path(args.data) / "profiles.simulator.json"
         history_file = Path(args.data) / "history.simulator.jsonl"
         credentials = None
+    elif args.simulate_setup:
+        # The fake module pairs with a simulator on this computer: never touch the real
+        # pairing or the household's profiles. Own files, and a fresh unpaired start each time.
+        store_path = Path(args.store) if args.store else Path(args.data) / "credentials.simulate.json"
+        if not args.store:
+            store_path.unlink(missing_ok=True)
+        credentials = CredentialStore(store_path)
+        gateway = Gateway.from_store(args.machine, credentials, args.machine_type)
+        data_file = Path(args.data) / "profiles.simulate.json"
+        history_file = Path(args.data) / "history.simulate.jsonl"
     else:
         credentials = CredentialStore(args.store) if args.store else CredentialStore()
         gateway = Gateway.from_store(args.machine, credentials, args.machine_type)
@@ -673,6 +765,9 @@ def main(argv: list[str] | None = None) -> int:
         history_file = Path(args.data) / "history.jsonl"
 
     app = App(gateway, ProfileStore(data_file), args.port, credentials, HistoryStore(history_file))
+    # The wizard's simulated WiFi module: in the built-in simulator, or on request (--simulate-setup).
+    simulate = args.simulate_setup or ("ok" if args.simulator else None)
+    app.setup = Setup(make_transport(simulate), gateway)
     app.probe_device()
     Handler.app = app
     try:
@@ -683,6 +778,8 @@ def main(argv: list[str] | None = None) -> int:
     server.daemon_threads = True
     if args.simulator:
         mode = "SYMULATOR"
+    elif args.simulate_setup:
+        mode = f"SYMULOWANY MODUŁ WIFI ({args.simulate_setup}): kreator w Ustawieniach, dane w {data_file.name}"
     elif gateway.paired:
         mode = f"ekspres {gateway.host}"
     else:

@@ -12,7 +12,9 @@ explain what is missing. On every start it:
 2. finds a Python >= 3.11 (this one, ``py -3.x`` on Windows, Homebrew on macOS),
 3. creates ``.venv`` (or rebuilds it when broken, e.g. copied from another OS),
 4. installs ``requirements.txt`` and reinstalls when that file changes,
-5. starts ``python -m server.app`` from the venv with the given arguments.
+5. installs the optional ``requirements-ble.txt`` (Bluetooth for the setup wizard);
+   a failure there only prints a note, the panel starts without Bluetooth,
+6. starts ``python -m server.app`` from the venv with the given arguments.
 
 It never installs Python or system packages itself; it prints the exact
 command for this system instead.
@@ -24,11 +26,15 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 VENV = os.path.join(ROOT, ".venv")
 REQUIREMENTS = os.path.join(ROOT, "requirements.txt")
 STAMP = os.path.join(VENV, ".requirements.sha256")
+BLE_REQUIREMENTS = os.path.join(ROOT, "requirements-ble.txt")
+BLE_STAMP = os.path.join(VENV, ".requirements-ble.sha256")
+BLE_RETRY_SECONDS = 24 * 3600  # after a failed install (e.g. offline), try again a day later
 MIN_VERSION = (3, 11)
 CANDIDATE_MINORS = (14, 13, 12, 11)
 
@@ -210,6 +216,38 @@ def install_requirements(force=False):
         fh.write(want)
 
 
+def install_ble():
+    """Optional Bluetooth support. Never stops the panel from starting."""
+    if not os.path.isfile(BLE_REQUIREMENTS):
+        return
+    with open(BLE_REQUIREMENTS, "rb") as fh:
+        want = hashlib.sha256(fh.read()).hexdigest()
+    try:
+        with open(BLE_STAMP, encoding="ascii") as fh:
+            have = fh.read().split()
+    except OSError:
+        have = []
+    if have[:1] == [want]:
+        return
+    if len(have) == 3 and have[0] == "failed" and have[1] == want:
+        try:
+            if time.time() - float(have[2]) < BLE_RETRY_SECONDS:
+                return
+        except ValueError:
+            pass
+    say("→ Instaluję obsługę Bluetooth dla kreatora konfiguracji (requirements-ble.txt)")
+    pip = [venv_python(), "-m", "pip", "--disable-pip-version-check", "--retries", "1", "--timeout", "15"]
+    r = subprocess.run(pip + ["install", "-q", "-r", BLE_REQUIREMENTS])
+    ok = r.returncode == 0 and subprocess.run(
+        [venv_python(), "-c", "import bleak"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ).returncode == 0
+    with open(BLE_STAMP, "w", encoding="ascii") as fh:
+        fh.write(want if ok else "failed %s %d" % (want, time.time()))
+    if not ok:
+        say("  Nie udało się zainstalować obsługi Bluetooth. Panel działa bez niej; kreator pokaże powód.")
+        say("  Kolejna próba przy starcie za 24 h albo po usunięciu pliku %s." % os.path.relpath(BLE_STAMP, ROOT))
+
+
 def ensure_env():
     if not venv_healthy():
         create_venv()
@@ -220,6 +258,7 @@ def ensure_env():
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if probe.returncode != 0:
         install_requirements(force=True)
+    install_ble()
 
 
 # -- running ------------------------------------------------------------------

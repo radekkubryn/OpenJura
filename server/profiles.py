@@ -11,6 +11,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .messages import coded
+
 _COLORS = ["#ff8a5b", "#c084fc", "#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a3e635"]
 _ID_RE = re.compile(r"[0-9a-f]{6,32}")
 MAX_IMPORT_PROFILES = 50
@@ -24,7 +26,7 @@ class ValidationError(ValueError):
 def _clean_str(value: Any, field: str, *, limit: int = 60, required: bool = True) -> str:
     text = str(value or "").strip()
     if required and not text:
-        raise ValidationError(f"Pole '{field}' jest wymagane")
+        raise coded(ValidationError, "field_required", field=field)
     return text[:limit]
 
 
@@ -107,17 +109,17 @@ class ProfileStore:
     def _drink_fields(body: dict[str, Any], products: dict[str, Any]) -> dict[str, Any]:
         product = _clean_str(body.get("product"), "product")
         if product not in products:
-            raise ValidationError(f"Nieznany napój: {product}")
+            raise coded(ValidationError, "unknown_product", product=product)
         allowed = {p["kind"]: p for p in products[product]["params"] if p["settable"]}
         params = {}
         for kind, value in (body.get("params") or {}).items():
             if kind not in allowed:
-                raise ValidationError(f"{product}: parametr {kind} nie jest dostępny")
+                raise coded(ValidationError, "param_unavailable", product=product, kind=kind)
             params[kind] = value
         presel = [str(x) for x in (body.get("preselections") or [])]
         unknown = set(presel) - set(products[product]["preselections"])
         if unknown:
-            raise ValidationError(f"{product}: nieznane opcje {sorted(unknown)}")
+            raise coded(ValidationError, "unknown_presel", product=product, options=", ".join(sorted(unknown)))
         return {
             "title": _clean_str(body.get("title") or product, "title", limit=40),
             "product": product,
@@ -170,7 +172,7 @@ class ProfileStore:
             by_id = {d["id"]: d for d in profile["drinks"]}
             wanted = [str(i) for i in ids if str(i) in by_id]
             if len(set(wanted)) != len(wanted):
-                raise ValidationError("Powtórzone id kawy w kolejności")
+                raise coded(ValidationError, "duplicate_drink_id")
             rest = [d for d in profile["drinks"] if d["id"] not in set(wanted)]
             profile["drinks"] = [by_id[i] for i in wanted] + rest
             self._write(data)
@@ -186,13 +188,13 @@ class ProfileStore:
         """Validate a backup and either replace every profile or add them next to the existing ones."""
         mode = body.get("mode")
         if mode not in ("replace", "merge"):
-            raise ValidationError("Tryb importu: replace albo merge")
+            raise coded(ValidationError, "import_mode")
         source = body.get("data")
         incoming = source.get("profiles") if isinstance(source, dict) else None
         if not isinstance(incoming, list) or not incoming:
-            raise ValidationError("Plik nie zawiera profili (oczekiwano pola 'profiles')")
+            raise coded(ValidationError, "import_no_profiles")
         if len(incoming) > MAX_IMPORT_PROFILES:
-            raise ValidationError(f"Za dużo profili (maks. {MAX_IMPORT_PROFILES})")
+            raise coded(ValidationError, "import_too_many", max=MAX_IMPORT_PROFILES)
         with self._lock:
             data = self._read()
             taken = set() if mode == "replace" else {p["id"] for p in data["profiles"]}
@@ -208,10 +210,10 @@ class ProfileStore:
 
             for raw in incoming:
                 if not isinstance(raw, dict):
-                    raise ValidationError("Nieprawidłowy wpis profilu")
+                    raise coded(ValidationError, "import_bad_profile")
                 drinks = raw.get("drinks") or []
                 if not isinstance(drinks, list) or len(drinks) > MAX_IMPORT_DRINKS:
-                    raise ValidationError(f"Profil {raw.get('name')!r}: nieprawidłowa lista kaw")
+                    raise coded(ValidationError, "import_bad_drinks", name=repr(raw.get("name")))
                 profile = {
                     "id": new_id(raw.get("id")),
                     "name": _clean_str(raw.get("name"), "name", limit=32),
@@ -223,7 +225,7 @@ class ProfileStore:
                 }
                 for d in drinks:
                     if not isinstance(d, dict):
-                        raise ValidationError("Nieprawidłowy wpis kawy")
+                        raise coded(ValidationError, "import_bad_drink")
                     profile["drinks"].append({
                         "id": new_id(d.get("id")),
                         **self._drink_fields(d, products),
