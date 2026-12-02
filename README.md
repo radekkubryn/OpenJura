@@ -14,7 +14,9 @@ Lokalna aplikacja webowa do sterowania ekspresem **Jura E8 (ED), profil EF1120**
 
 ## Jak to wygląda
 
-Zrzuty pochodzą z wbudowanego symulatora (`--simulator`) z przykładowymi profilami.
+Zrzuty pochodzą z wbudowanego symulatora (`--simulator`) z profilami testowymi **Radek**, **Gosia** i **Zuzia**.
+Te profile są zapisane na stałe w [`data/profiles.simulator.json`](data/profiles.simulator.json),
+więc symulator startuje z nimi od razu. Profile prawdziwego ekspresu są osobno, w `data/profiles.json`.
 Na prawdziwym ekspresie panel wygląda tak samo. Różnią się tylko komunikaty i liczniki.
 
 ### Profile domowników
@@ -35,7 +37,7 @@ i licznikiem zaparzeń. Wybrany profil przeglądarka zapamiętuje, więc na tele
 
 Na górze edytora wybiera się napój z menu ekspresu, a niżej ustawia jego parametry.
 Zakresy suwaków pochodzą z profilu ekspresu EF1120.
-Ilustracja po lewej zmienia się na żywo: kolejne warstwy kawy, mleka i pianki rosną razem z suwakami.
+Ilustracja po lewej zmienia się na żywo razem z suwakami. W napojach mlecznych rosną też warstwy mleka i pianki.
 Opcje oznaczone „Eksperymentalne” nie były jeszcze testowane na prawdziwym E8.
 
 ### Parzenie

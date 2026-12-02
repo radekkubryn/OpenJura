@@ -1,0 +1,109 @@
+{
+  "profiles": [
+    {
+      "id": "0410274b4f",
+      "name": "Radek",
+      "emoji": "☕",
+      "color": "#ff8a5b",
+      "created_at": 1796211678.1981592,
+      "drinks": [
+        {
+          "id": "006a99ffb8",
+          "title": "Mocne espresso",
+          "product": "espresso",
+          "params": {
+            "coffee_strength": "10",
+            "water_amount": 35
+          },
+          "preselections": [],
+          "note": "",
+          "brews": 0,
+          "last_brewed": null
+        },
+        {
+          "id": "1609d8b858",
+          "title": "Americano do pracy",
+          "product": "americano",
+          "params": {
+            "water_amount": 90,
+            "bypass": 80
+          },
+          "preselections": [],
+          "note": "Duży kubek",
+          "brews": 0,
+          "last_brewed": null
+        },
+        {
+          "id": "66e6f2c594",
+          "title": "Cappuccino",
+          "product": "cappuccino",
+          "params": {
+            "coffee_strength": "8",
+            "milk_foam_amount": 16
+          },
+          "preselections": [],
+          "note": "",
+          "brews": 0,
+          "last_brewed": null
+        }
+      ]
+    },
+    {
+      "id": "6621308dc8",
+      "name": "Gosia",
+      "emoji": "🌸",
+      "color": "#f472b6",
+      "created_at": 1796211678.202154,
+      "drinks": [
+        {
+          "id": "0dea68b82c",
+          "title": "Poranne latte",
+          "product": "latte_macchiato",
+          "params": {
+            "coffee_strength": "6",
+            "milk_foam_amount": 26,
+            "water_amount": 45
+          },
+          "preselections": [],
+          "note": "",
+          "brews": 0,
+          "last_brewed": null
+        },
+        {
+          "id": "470e145b1f",
+          "title": "Flat white",
+          "product": "flat_white",
+          "params": {
+            "coffee_strength": "7",
+            "milk_foam_amount": 12
+          },
+          "preselections": [],
+          "note": "",
+          "brews": 0,
+          "last_brewed": null
+        }
+      ]
+    },
+    {
+      "id": "6545e04381",
+      "name": "Zuzia",
+      "emoji": "🦄",
+      "color": "#c084fc",
+      "created_at": 1796211678.2053492,
+      "drinks": [
+        {
+          "id": "bbaa7e09a5",
+          "title": "Pianka mleczna",
+          "product": "milk_foam",
+          "params": {
+            "milk_foam_amount": 18
+          },
+          "preselections": [],
+          "note": "Do kakao",
+          "brews": 0,
+          "last_brewed": null
+        }
+      ]
+    }
+  ]
+}
