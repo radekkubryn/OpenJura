@@ -1,0 +1,555 @@
+"""Local web app for a Jura coffee machine (Smart Connect WiFi dongle).
+
+    python -m server.app                 # real machine from the credential store
+    python -m server.app --simulator     # in-process simulator, nothing touches the machine
+
+Listens on every interface by default (``--host 127.0.0.1`` limits it to this
+computer) and prints the addresses it can be reached on. Because this server
+can brew coffee and rewrite the dongle's WiFi:
+
+* only clients from loopback / private LAN / link-local addresses are served
+  (VPN carrier-grade NAT 100.64/10 and public addresses get 403);
+* the ``Host`` header must be ``localhost``, an IP literal or this computer's
+  own name — blocks DNS rebinding;
+* every state-changing request must carry ``X-Jura-App: 1`` — a custom header
+  forces a CORS preflight, which this server never answers, so other web pages
+  cannot drive it (CSRF).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import mimetypes
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from jura_connect import (
+    CommandError,
+    CredentialStore,
+    DestructiveCommandError,
+    MachineCredentials,
+    discovery,
+)
+
+from .gateway import DEFAULT_PORT, BusyError, Gateway, Job, NotPairedError
+from .profiles import ProfileStore, ValidationError
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "web"
+DATA = ROOT / "data"
+
+
+class App:
+    def __init__(
+        self,
+        gateway: Gateway,
+        profiles: ProfileStore,
+        port: int,
+        credentials: CredentialStore | None = None,
+    ) -> None:
+        self.gateway = gateway
+        self.profiles = profiles
+        self.port = port
+        self.credentials = credentials
+        self.host_names = _own_names()
+        self.catalogue = gateway.catalogue()
+        self.products = {p["name"]: p for p in self.catalogue["products"]["products"]}
+        self.device: dict[str, Any] = {}
+        gateway.on_job_done(self._record_job)
+
+    def _record_job(self, job: Job) -> None:
+        if job.kind == "brew" and job.state == "done":
+            self.profiles.record_brew(job.meta.get("profile_id"), job.meta.get("drink_id"))
+        if job.kind == "pair" and job.state == "done":
+            threading.Thread(target=self.probe_device, daemon=True).start()
+
+    def save_pairing(self, creds: dict[str, Any]) -> None:
+        """Persist a fresh pairing the same way ``jura-connect pair`` does."""
+        if self.credentials is None:
+            raise RuntimeError("brak magazynu poświadczeń")
+        address = creds["host"] if creds["port"] == DEFAULT_PORT else f"{creds['host']}:{creds['port']}"
+        self.credentials.put(
+            MachineCredentials(
+                name=self.gateway.label,
+                address=address,
+                conn_id=creds["conn_id"],
+                auth_hash=creds["auth_hash"],
+                pin=creds["pin"] or None,
+                machine_type=creds["machine_type"],
+            )
+        )
+
+    def probe_device(self) -> None:
+        if self.gateway.mode == "simulator":
+            self.device = {"name": "Symulator", "fw": "simulated", "hw": self.gateway.machine_type}
+            return
+        if self.gateway.mode != "machine":
+            self.device = {}
+            return
+        try:
+            m = discovery.probe(self.gateway.host, timeout=3)
+        except Exception:
+            m = None
+        if m is None:
+            return
+        self.device = {
+            "name": m.name,
+            "fw": m.fw,
+            "hw": m.hw_id,
+            "article": m.article_number,
+            "machine_number": m.machine_number,
+            "production": str(m.production_date or ""),
+        }
+
+    def brew_args(self, product: str, params: dict[str, Any], presel: list[str]) -> list[str]:
+        definition = self.products.get(product)
+        if definition is None:
+            raise ValidationError(f"Nieznany napój: {product}")
+        keys = {p["kind"]: p["cli_keys"][0] for p in definition["params"]}
+        args = []
+        for kind, value in params.items():
+            if kind not in keys:
+                raise ValidationError(f"{product}: parametr {kind} nie jest dostępny")
+            args.append(f"{keys[kind]}={value}")
+        return args + [str(p) for p in presel]
+
+
+class Handler(BaseHTTPRequestHandler):
+    app: App
+    server_version = "JuraLocal/1.0"
+
+    # -- plumbing --------------------------------------------------------------
+    def log_message(self, fmt: str, *args: Any) -> None:
+        if "/api/" in (args[0] if args else ""):
+            sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+
+    def _send(self, status: int, body: Any) -> None:
+        raw = json.dumps(body, ensure_ascii=False, default=str).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _error(self, status: int, message: str, **extra: Any) -> None:
+        self._send(status, {"error": message, **extra})
+
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").strip().lower()
+        name, sep, port = host.rpartition(":")
+        if not sep or port != str(self.app.port):
+            return False
+        if name in self.app.host_names:
+            return True
+        try:  # an IP literal cannot be DNS-rebound
+            ipaddress.IPv4Address(name)
+            return True
+        except ValueError:
+            return False
+
+    def _client_ok(self) -> bool:
+        return _lan_client(self.client_address[0])
+
+    def _body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 64_000:
+            raise ValidationError("Za duże żądanie")
+        if not length:
+            return {}
+        data = json.loads(self.rfile.read(length) or b"{}")
+        if not isinstance(data, dict):
+            raise ValidationError("Oczekiwano obiektu JSON")
+        return data
+
+    def _dispatch(self, method: str) -> None:
+        path = urlparse(self.path).path
+        if not self._client_ok():
+            return self._error(HTTPStatus.FORBIDDEN, "Dostęp tylko z sieci lokalnej")
+        if not self._host_ok():
+            return self._error(HTTPStatus.FORBIDDEN, "Niedozwolony Host")
+        if not path.startswith("/api/"):
+            return self._static(path) if method == "GET" else self._error(404, "Not found")
+        if method != "GET" and self.headers.get("X-Jura-App") != "1":
+            return self._error(HTTPStatus.FORBIDDEN, "Brak nagłówka X-Jura-App")
+        try:
+            body = self._body() if method != "GET" else {}
+            for pattern, verb, handler in ROUTES:
+                m = re.fullmatch(pattern, path)
+                if m and verb == method:
+                    return handler(self, body, *m.groups())
+            self._error(404, "Nieznany endpoint")
+        except BusyError as exc:
+            self._error(HTTPStatus.CONFLICT, str(exc))
+        except NotPairedError as exc:
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc), needs_pairing=True)
+        except DestructiveCommandError as exc:
+            self._error(HTTPStatus.PRECONDITION_REQUIRED, str(exc), needs_confirm=True)
+        except (CommandError, ValidationError, json.JSONDecodeError) as exc:
+            self._error(HTTPStatus.BAD_REQUEST, str(exc))
+        except KeyError as exc:
+            self._error(HTTPStatus.NOT_FOUND, f"Nie znaleziono: {exc}")
+        except TimeoutError as exc:
+            self._error(HTTPStatus.GATEWAY_TIMEOUT, f"Ekspres nie odpowiedział: {exc}")
+        except (ConnectionError, OSError) as exc:
+            self._error(HTTPStatus.BAD_GATEWAY, f"Błąd połączenia z ekspresem: {exc}")
+
+    def do_GET(self) -> None:
+        self._dispatch("GET")
+
+    def do_POST(self) -> None:
+        self._dispatch("POST")
+
+    def do_PUT(self) -> None:
+        self._dispatch("PUT")
+
+    def do_DELETE(self) -> None:
+        self._dispatch("DELETE")
+
+    def _static(self, path: str) -> None:
+        rel = "index.html" if path in ("", "/") else path.lstrip("/")
+        target = (WEB / rel).resolve()
+        if WEB not in target.parents or not target.is_file():
+            target = WEB / "index.html"
+        raw = target.read_bytes()
+        ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype.endswith("javascript"):
+            ctype += "; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    # -- API: machine ------------------------------------------------------------
+    def meta(self, _body: dict[str, Any]) -> None:
+        gw = self.app.gateway
+        self._send(
+            200,
+            {
+                "mode": gw.mode,
+                "paired": gw.paired,
+                "can_pair": gw.mode != "simulator",
+                "label": gw.label,
+                "address": f"{gw.host}:{gw.port}" if gw.paired else "",
+                "machine_type": gw.machine_type,
+                "device": self.app.device,
+                **self.app.catalogue,
+            },
+        )
+
+    def gateway_status(self, _body: dict[str, Any]) -> None:
+        self._send(200, self.app.gateway.status())
+
+    def read(self, _body: dict[str, Any], name: str) -> None:
+        self._send(200, self.app.gateway.run(name, timeout=10))
+
+    def command(self, body: dict[str, Any]) -> None:
+        name = str(body.get("name") or "")
+        args = [str(a) for a in body.get("args") or []]
+        if name == "brew":
+            raise ValidationError("Parzenie idzie przez /api/brew (podgląd postępu i anulowanie)")
+        timeout = float(body.get("timeout") or 10)
+        result = self.app.gateway.run(
+            name, args, allow_destructive=bool(body.get("confirm")), timeout=min(timeout, 300)
+        )
+        self._send(200, result)
+
+    def brew(self, body: dict[str, Any]) -> None:
+        if not body.get("confirm"):
+            raise DestructiveCommandError("Parzenie wymaga potwierdzenia (confirm: true)")
+        product = str(body.get("product") or "")
+        args = self.app.brew_args(
+            product, body.get("params") or {}, list(body.get("preselections") or [])
+        )
+        meta = {
+            "title": body.get("title"),
+            "profile_id": body.get("profile_id"),
+            "drink_id": body.get("drink_id"),
+            "args": args,
+        }
+        job = self.app.gateway.start_brew(product, args, meta)
+        self._send(202, job.to_dict())
+
+    # -- API: pairing ----------------------------------------------------------
+    def pair_discover(self, _body: dict[str, Any]) -> None:
+        """UDP broadcast scan, the same one the J.O.E. app sends. No prompt on the machine."""
+        if self.app.gateway.mode == "simulator":
+            raise ValidationError("Symulator nie wymaga parowania")
+        found = []
+        try:
+            for m in discovery.discover(timeout=3.0):
+                found.append({"address": m.address, "name": m.name, "fw": m.fw})
+        except OSError as exc:
+            return self._send(200, {"machines": found, "warning": f"Skanowanie sieci nie powiodło się: {exc}"})
+        self._send(200, {"machines": found})
+
+    def pair_start(self, body: dict[str, Any]) -> None:
+        host, port = _parse_address(str(body.get("address") or ""))
+        pin = str(body.get("pin") or "").strip()
+        if pin and not re.fullmatch(r"[0-9A-Za-z]{1,16}", pin):
+            raise ValidationError("PIN może zawierać tylko cyfry i litery (maks. 16 znaków)")
+        if not body.get("confirm"):
+            raise DestructiveCommandError("Parowanie wymaga potwierdzenia (confirm: true)")
+        job = self.app.gateway.start_pairing(host, port, pin, self.app.save_pairing)
+        self._send(202, job.to_dict())
+
+    def job(self, _body: dict[str, Any], job_id: str) -> None:
+        job = self.app.gateway.job(job_id)
+        if job is None:
+            raise KeyError(job_id)
+        self._send(200, job.to_dict())
+
+    def cancel(self, _body: dict[str, Any], job_id: str) -> None:
+        job = self.app.gateway.cancel_job(job_id)
+        if job is None:
+            raise KeyError(job_id)
+        self._send(200, job.to_dict())
+
+    # -- API: profiles -------------------------------------------------------------
+    def profiles_list(self, _body: dict[str, Any]) -> None:
+        self._send(200, self.app.profiles.list())
+
+    def profiles_create(self, body: dict[str, Any]) -> None:
+        self._send(201, self.app.profiles.create(body))
+
+    def profiles_update(self, body: dict[str, Any], pid: str) -> None:
+        self._send(200, self.app.profiles.update(pid, body))
+
+    def profiles_delete(self, _body: dict[str, Any], pid: str) -> None:
+        self.app.profiles.delete(pid)
+        self._send(200, {"ok": True})
+
+    def drinks_create(self, body: dict[str, Any], pid: str) -> None:
+        self._send(201, self.app.profiles.add_drink(pid, body, self.app.products))
+
+    def drinks_update(self, body: dict[str, Any], pid: str, did: str) -> None:
+        self._send(200, self.app.profiles.update_drink(pid, did, body, self.app.products))
+
+    def drinks_delete(self, _body: dict[str, Any], pid: str, did: str) -> None:
+        self.app.profiles.delete_drink(pid, did)
+        self._send(200, {"ok": True})
+
+
+_ID = r"([0-9a-f]{6,32})"
+ROUTES = [
+    (r"/api/meta", "GET", Handler.meta),
+    (r"/api/gateway", "GET", Handler.gateway_status),
+    (r"/api/read/(info|brews|settings|counters|percent|status)", "GET", Handler.read),
+    (r"/api/command", "POST", Handler.command),
+    (r"/api/brew", "POST", Handler.brew),
+    (r"/api/pair/discover", "POST", Handler.pair_discover),
+    (r"/api/pair", "POST", Handler.pair_start),
+    (rf"/api/jobs/{_ID}", "GET", Handler.job),
+    (rf"/api/jobs/{_ID}/cancel", "POST", Handler.cancel),
+    (r"/api/profiles", "GET", Handler.profiles_list),
+    (r"/api/profiles", "POST", Handler.profiles_create),
+    (rf"/api/profiles/{_ID}", "PUT", Handler.profiles_update),
+    (rf"/api/profiles/{_ID}", "DELETE", Handler.profiles_delete),
+    (rf"/api/profiles/{_ID}/drinks", "POST", Handler.drinks_create),
+    (rf"/api/profiles/{_ID}/drinks/{_ID}", "PUT", Handler.drinks_update),
+    (rf"/api/profiles/{_ID}/drinks/{_ID}", "DELETE", Handler.drinks_delete),
+]
+
+
+_CGNAT = ipaddress.IPv4Network("100.64.0.0/10")  # VPN / carrier NAT, not your LAN
+
+
+def _lan_client(raw: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(raw)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback or ip.is_link_local:
+        return True
+    return ip.is_private and not (ip.version == 4 and ip in _CGNAT)
+
+
+def _own_names() -> set[str]:
+    names = {"localhost"}
+    host = socket.gethostname().lower().strip(".")
+    if host:
+        short = host.removesuffix(".local")
+        names |= {short, f"{short}.local"}
+    return names
+
+
+def _local_ipv4() -> list[tuple[str, str]]:
+    """(interface, address) for every IPv4 this computer has, best effort."""
+    found: list[tuple[str, str]] = []
+    for cmd in (["ifconfig"], ["/sbin/ifconfig"], ["ip", "-o", "-4", "addr", "show"]):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        iface = ""
+        for line in out.splitlines():
+            head = re.match(r"^(?:\d+:\s+)?([\w.-]+):?\s", line)
+            if head and not line.startswith((" ", "\t")):
+                iface = head.group(1)
+            m = re.search(r"\binet (?:addr:)?(\d+\.\d+\.\d+\.\d+)", line)
+            if m:
+                found.append((iface, m.group(1)))
+        if found:
+            break
+    if not found:  # no ifconfig/ip: ask the routing table for the default source
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("192.0.2.1", 9))  # TEST-NET, nothing is sent
+                found.append(("", s.getsockname()[0]))
+        except OSError:
+            pass
+    return found
+
+
+def _print_urls(bind: str, port: int, mode: str) -> None:
+    print(f"☕  Jura panel ({mode})", flush=True)
+    print(f"   Port: {port}", flush=True)
+    print(f"   Na tym komputerze: http://localhost:{port}", flush=True)
+    try:
+        bound = ipaddress.ip_address(bind)
+    except ValueError:
+        bound = None
+    if bound is not None and bound.is_loopback:
+        print("   Dostęp tylko z tego komputera (--host 127.0.0.1).", flush=True)
+        return
+    lan, skipped = [], []
+    for iface, addr in _local_ipv4():
+        ip = ipaddress.IPv4Address(addr)
+        if ip.is_loopback:
+            continue
+        if bound is not None and not bound.is_unspecified and ip != bound:
+            continue
+        (lan if _lan_client(addr) else skipped).append((iface, addr))
+    if lan:
+        print("   Z innych urządzeń w tej samej sieci:", flush=True)
+        for iface, addr in lan:
+            print(f"     http://{addr}:{port}" + (f"   ({iface})" if iface else ""), flush=True)
+    else:
+        print("   Nie znalazłem adresu w sieci lokalnej.", flush=True)
+    for iface, addr in skipped:
+        print(f"   (pomijam {addr}{f' / {iface}' if iface else ''}: to nie jest sieć lokalna, połączenia odrzucane)", flush=True)
+
+
+def _parse_address(raw: str) -> tuple[str, int]:
+    """``IP`` or ``IP:port`` on the local network; anything else is refused."""
+    host, _, port_s = raw.strip().partition(":")
+    try:
+        ip = ipaddress.IPv4Address(host)
+    except ValueError:
+        raise ValidationError("Podaj adres IPv4 ekspresu, np. 192.168.1.42") from None
+    if not (ip.is_private or ip.is_loopback or ip.is_link_local):
+        raise ValidationError("Ekspres musi być w sieci lokalnej (adres prywatny)")
+    port = DEFAULT_PORT
+    if port_s:
+        if not port_s.isdigit() or not 0 < int(port_s) < 65536:
+            raise ValidationError("Nieprawidłowy port")
+        port = int(port_s)
+    return str(ip), port
+
+
+def _simulator_gateway(machine_type: str) -> Gateway:
+    """Start the library's in-process simulator and pair against it."""
+    from jura_connect import JuraClient, load_profile
+    from jura_connect.simulator import Simulator, SimulatorConfig
+
+    sim = Simulator(
+        SimulatorConfig(
+            name="Symulator E8",
+            allow_brew=True,
+            brew_progress_steps=8,
+            brew_progress_interval=0.9,
+            allow_process=True,
+            process_step_interval=1.0,
+            pmode_writable=True,
+            coffee_timer=True,
+        )
+    )
+    sim.start()
+    host, port = sim.address
+    client = JuraClient(host, port=port, conn_id="jura-local-sim", profile=load_profile(machine_type))
+    result = client.pair(timeout=5)
+    client.close()
+    gw = Gateway(
+        host=host,
+        port=port,
+        conn_id="jura-local-sim",
+        auth_hash=result.new_hash or client.auth_hash,
+        pin="",
+        machine_type=machine_type,
+        label="Symulator",
+        mode="simulator",
+    )
+    gw.simulator = sim  # keep a reference alive
+    return gw
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Jura — lokalny panel ekspresu")
+    parser.add_argument("--machine", default="JuraE8", help="nazwa w credentials.json")
+    parser.add_argument("--store", help="ścieżka do credentials.json jura-connect")
+    parser.add_argument(
+        "--host",
+        default="0.0.0.0",
+        help="adres nasłuchu: 0.0.0.0 = wszystkie interfejsy (domyślnie), 127.0.0.1 = tylko ten komputer",
+    )
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--simulator", action="store_true", help="symulator zamiast prawdziwego ekspresu"
+    )
+    parser.add_argument(
+        "--machine-type", default="EF1120", help="profil ekspresu (symulator i nowe parowanie)"
+    )
+    parser.add_argument("--data", default=str(DATA), help="katalog na profile.json")
+    args = parser.parse_args(argv)
+
+    if args.simulator:
+        gateway = _simulator_gateway(args.machine_type)
+        data_file = Path(args.data) / "profiles.simulator.json"
+        credentials = None
+    else:
+        credentials = CredentialStore(args.store) if args.store else CredentialStore()
+        gateway = Gateway.from_store(args.machine, credentials, args.machine_type)
+        data_file = Path(args.data) / "profiles.json"
+
+    app = App(gateway, ProfileStore(data_file), args.port, credentials)
+    app.probe_device()
+    Handler.app = app
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), Handler)
+    except OSError as exc:
+        print(f"Nie mogę nasłuchiwać na {args.host}:{args.port}: {exc}", file=sys.stderr)
+        return 1
+    server.daemon_threads = True
+    if args.simulator:
+        mode = "SYMULATOR"
+    elif gateway.paired:
+        mode = f"ekspres {gateway.host}"
+    else:
+        mode = "NIESPAROWANY: otwórz panel i kliknij „Sparuj ekspres”"
+    _print_urls(args.host, args.port, mode)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

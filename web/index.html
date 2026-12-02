@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jura</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true"><i></i><i></i><i></i><div class="grain"></div></div>
+  <aside class="side">
+    <a class="brand" href="#/profile">
+      <span class="logo"><svg viewBox="0 0 40 40"><path d="M8 14h20v8a10 10 0 0 1-20 0z" /><path d="M28 16h3a4 4 0 0 1 0 8h-3" fill="none"/><path class="s" d="M14 4c-2 3 2 4 0 7M20 4c-2 3 2 4 0 7"/></svg></span>
+      <span><strong>Jura</strong><small id="mode">…</small></span>
+    </a>
+    <nav></nav>
+    <div class="side-foot">
+      <button id="pair-side" class="btn primary pair-side hidden" data-act="pair-open">🔗 Sparuj ekspres</button>
+      <button id="who" class="who"></button>
+      <div id="conn" class="pill idle"><i></i><span>…</span></div>
+    </div>
+  </aside>
+  <main id="view" class="enter"></main>
+  <div id="toasts"></div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

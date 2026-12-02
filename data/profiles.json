@@ -1,0 +1,41 @@
+{
+  "profiles": [
+    {
+      "id": "7dc7a6aa91",
+      "name": "Radek",
+      "emoji": "☕",
+      "color": "#ff8a5b",
+      "created_at": 1796200688.890123,
+      "drinks": [
+        {
+          "id": "a8064fa7ca",
+          "title": "Espresso",
+          "product": "espresso",
+          "params": {
+            "water_amount": 35
+          },
+          "preselections": [],
+          "note": "",
+          "brews": 0,
+          "last_brewed": null
+        }
+      ]
+    },
+    {
+      "id": "aaf3e20da0",
+      "name": "Gosia",
+      "emoji": "🐼",
+      "color": "#f472b6",
+      "created_at": 1796200700.540468,
+      "drinks": []
+    },
+    {
+      "id": "56baef84a8",
+      "name": "Zuzia",
+      "emoji": "🐱",
+      "color": "#fbbf24",
+      "created_at": 1796200708.060548,
+      "drinks": []
+    }
+  ]
+}
