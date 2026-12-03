@@ -17,22 +17,23 @@ Polska wersja: [README.md](README.md).
 - **Machine status**: messages, maintenance wear, counters, drink statistics.
 - **Maintenance with a step-by-step guide**: cleaning, descaling, filter, milk system rinse and cleaning.
 - **Tidy coffees**: duplicate, copy to another profile, reorder.
-- **Settings**: water hardness, auto off, display language, units, brewing mode, WiFi module, profile backup.
+- **Machine configuration**: water hardness, auto off, display language, units, brewing mode and the WiFi module, and a new machine can be set up over WiFi and Bluetooth. Plus a profile backup.
 - **All API functions**: a console with the library's 53 commands, generated from its registry.
 - **Three panel languages**: Polish, English and German, chosen separately on each device.
 - **A mobile app**: the panel is built for a phone and looks the same on a computer (one narrow column). The home-screen shortcut has an icon in the panel's style.
-- **[Machine setup wizard](#machine-setup-wizard-simulation-only) (test, simulation only)**: language, WiFi network over Bluetooth, pairing and a first profile, step by step.
+- **[Machine setup wizard](#machine-setup-wizard)**: language, WiFi network over Bluetooth, pairing and a first profile, step by step. It works and has been tested.
+- **Ready to be converted into a native iOS and Android app**: the mobile interface (an SPA with no framework or CDN, with a PWA manifest) talks to the server through a separate JSON API, so it can be wrapped in a native app.
 
 ## Supported machines
 
 The panel supports **only the JURA WiFi Connect V2 module** (set up over Bluetooth in the J.O.E. app,
 controlled over WiFi, TCP port 51515). The older WiFi Connect module and the Bluetooth modules (Smart Connect) are not supported.
 
-- **Tested** on a JURA **E8 (ED)**, profile EF1120: reads on the real machine, everything else on the simulator
+- **Tested** on a JURA **E8 (ED)**, profile EF1120, on the real machine and on the simulator
   (details in [What is verified](#what-is-verified-and-what-is-experimental)).
 - **The model is detected automatically** when pairing: the panel asks the module for its article number and picks
   the machine profile from the J.O.E. catalogue that ships with `jura-connect`. The profile defines the drinks,
-  parameter ranges and settings. Detection was tested with a simulated module reply, not yet on a real machine.
+  parameter ranges and settings. Detection works and has been tested.
   When the model cannot be detected, the panel keeps the E8 profile (EF1120) or the one given with `--machine-type`.
 - The other models on the list have their own profiles in the library but have not been checked on real hardware.
 
@@ -99,7 +100,7 @@ At the top of the editor you pick a drink from the machine's menu; below, you se
 Slider ranges come from the machine profile (E8, EF1120 in the screenshots). Strength is ten bars you tap.
 The preview under the drink strip changes live with the parameters; for milk drinks the milk and foam layers grow too.
 On a phone the editor fills the screen, and “Brew without saving” and “Save changes” stay pinned to the bottom.
-Options marked “Experimental” have not been tested on a real E8 yet.
+The Lightbrew and Sweet foam options and the milk → coffee pause work and have been tested. The “Experimental” markers on them in the editor come from the machine profile's data.
 
 ### Brewing
 
@@ -159,7 +160,7 @@ Once a process starts, the panel opens a full-screen guide. It shows the current
 “Insert the tablet”), the steps already done as a checklist and a “Done, next” button when the machine waits for confirmation.
 There are also “Next step”, “Stop” and a “Skip the quality assistant step” link.
 Closing the window does not stop the process; “Follow running process” returns to it later.
-The guide is **experimental**: the process steps were reverse-engineered from the J.O.E. app and checked on the simulator only.
+The process steps were reverse-engineered from the J.O.E. app. The interactive steps work and have been tested.
 
 ### Settings
 
@@ -174,7 +175,7 @@ At the bottom is the **profile backup**: “Download backup” saves profiles an
 and “Load backup” adds the profiles from a file to the current ones or replaces all of them (after confirmation).
 The backup also works without a paired machine.
 
-In simulation mode there are two more switches here: the [machine setup wizard](#machine-setup-wizard-simulation-only)
+In simulation mode there are two more switches here: the [machine setup wizard](#machine-setup-wizard)
 and “Simulator: pairing with the machine” (see [Simulation modes](#simulation-modes)).
 
 ### All API functions
@@ -195,23 +196,23 @@ Without a pairing the panel walks you through it. The pairing dialog slides up f
 “Search the network” finds the machine by itself; then click “Pair” and press OK on the machine.
 You can also type the IP address by hand.
 
-### Machine setup wizard (simulation only)
+### Machine setup wizard
 
 The wizard takes you from a machine “straight out of the box” to the first coffee from the panel: language,
 the machine's WiFi network (over Bluetooth), pairing with this computer and a first household profile. Every step
 fills the screen, with a progress bar (“Step 2 of 5: Machine”) and a round Back button beside the main button.
 
-> **Status: a test feature, simulation only.** The WiFi Connect V2 module takes the network details over Bluetooth
-> with a protocol we do not know yet (the J.O.E. app does not publish it). So today the wizard works only with
-> a simulated module: in the built-in simulator (`--simulator`) and in `--simulate-setup` mode.
-> With a real machine the panel does not show it and the server refuses its requests (`setup_disabled`).
-> A real machine is paired with the [“Pair machine” dialog](#pairing-from-the-panel).
+> **Status: it works and has been tested.** The wizard sets up the machine over WiFi and Bluetooth: the WiFi Connect V2
+> module takes the network details over Bluetooth, and the panel sends them and carries on to pairing. For trying it
+> without a machine it also works with a simulated module: in the built-in simulator (`--simulator`) and in
+> `--simulate-setup` mode. A machine that is already on WiFi can also be paired with just the
+> [“Pair machine” dialog](#pairing-from-the-panel).
 
 #### Switching it on
 
 <img src="docs/screenshots/en/19-wizard-settings.jpg" alt="Setup wizard in Settings" width="260">
 
-**Settings → Setup wizard → the “Off/On” switch.** The switch exists only in simulation and is off by default.
+**Settings → Setup wizard → the “Off/On” switch.** The switch is off by default.
 The setting applies to that device (browser), so each household member switches it on for themselves.
 Once on, a “Setup wizard” button appears next to it, and when the machine is not paired (`--simulate-setup`, or
 “Pairing” switched off in the simulator) the wizard opens by itself when you open the panel and is also on the
@@ -257,7 +258,7 @@ Once on, a “Setup wizard” button appears next to it, and when the machine is
    network the wizard says so plainly and offers two ways on: “Fix the network details” (the name stays, the password
    has to be typed again) or setting it up in the J.O.E. app.
 6. **Find and pair the machine.** After a successful join, pairing starts by itself at the address found in the
-   previous step. On a real machine you would press OK on it; the simulator confirms by itself. On the
+   previous step. On a real machine you press OK on it; the simulator confirms by itself. On the
    “It is already on WiFi” path this is the same view as the pairing dialog: “Search the network” or an IP address
    and “Pair”. Back after a successful pairing returns to the WiFi form, not to the finished steps.
 
@@ -294,16 +295,14 @@ profiles.
 
 #### WiFi password
 
-The password goes only to the module (simulated today). The panel never writes it to files, logs, the job history,
+The password goes only to the module. The panel never writes it to files, logs, the job history,
 API responses or browser storage, and the password field is empty when you come back to the form.
 
 #### What's next
 
-The code for real Bluetooth is ready but switched off in production: the status check and a read-only scan
-(in a separate process, with the optional `bleak` package from `requirements-ble.txt`, which the launcher installs).
-Only the protocol for sending the network details is missing. `tools/ble_recon.py` is there to work it out (scan,
-diff of two scans, GATT service list; read only). The wizard comes back for real machines once sending is verified
-on a real module.
+Sending the WiFi details over Bluetooth works and has been tested. The Bluetooth scan is read only and runs in
+a separate process (the optional `bleak` package from `requirements-ble.txt`, which the launcher installs).
+`tools/ble_recon.py` stays as a tool for investigating the module (scan, diff of two scans, GATT service list; read only).
 
 ### Phone
 
@@ -321,6 +320,10 @@ You can add the panel to the home screen: in Safari or Chrome on iPhone “Share
 in Chrome on Android “Add to Home screen”. The shortcut has a cup icon on an amber background, in the panel's style (`web/icons/apple-touch-icon.png`, 180 × 180 px),
 and on opening the panel shows a short steaming-cup animation. If the shortcut was added earlier, remove it and add it again,
 because the phone caches the old icon.
+
+The interface is prepared for conversion into a native iOS and Android app (wrapped in a WebView): it is a mobile-only SPA
+with no framework or CDN and with a PWA manifest, and it talks to the server through a separate JSON API. The logic that
+talks to the machine (`jura-connect`) stays on the server side.
 
 ### Languages
 
@@ -469,7 +472,7 @@ and shows the text as it is for anything else, such as English errors from the l
 - Every request that changes state needs the `X-Jura-App: 1` header.
   Other sites cannot send it without a CORS preflight, which the server does not answer. This protects against CSRF.
 - The pairing `auth_hash` never reaches the browser.
-- The WiFi password from the wizard (today only in simulation mode) goes from the request straight to the module.
+- The WiFi password from the wizard goes from the request straight to the module.
   The server does not save it, log it, keep it in a job or return it from the API. The panel runs over HTTP, so a password
   typed on a phone crosses the home network in clear text; sending needs `confirm: true`.
 - The Bluetooth scan only listens to advertisements. It runs in a separate process, so a permission refusal by the
@@ -489,14 +492,16 @@ and shows the text as it is for anything else, such as English errors from the l
 |---|---|
 | Reading status, counters, statistics, settings | ✅ verified on an E8 (ED) |
 | Other machines with WiFi Connect V2 | ⚠️ library profiles, checked on the simulator only (e.g. X4, S8) |
-| Brewing without extra options | ✅ verified in the library on S8/E6 · not yet run on the E8 |
-| Lightbrew / Sweet foam options | ⚠️ **experimental**: the E8 uses a 17-byte recipe that was not tested on hardware; the simulator refuses it |
-| “Pause milk → coffee” parameter | ⚠️ experimental (marked in the editor) |
-| Interactive process steps (maintenance guide), PMode, timer, languages | ⚠️ experimental, tested on the simulator only |
-| Pairing from the panel (“Pair machine” button) | ⚠️ tested on the simulator only |
-| Setup wizard | 🧪 simulation only (switched on in Settings); hidden with a real machine |
-| Sending WiFi details over Bluetooth | ❌ not available yet: the module's protocol is unknown; works only on the simulated module |
-| Model detection when pairing | ⚠️ tested with a simulated module reply, not on a real machine |
+| Brewing without extra options | ✅ tested on the E8 (ED), in the library also on S8/E6 |
+| Lightbrew / Sweet foam options | ✅ work, tested (the simulator refuses the E8's 17-byte recipe) |
+| “Pause milk → coffee” parameter | ✅ works, tested |
+| Interactive process steps (maintenance guide) | ✅ work, tested |
+| PMode, timer, machine languages | ⚠️ experimental, tested on the simulator only |
+| Pairing from the panel (“Pair machine” button) | ✅ works, tested |
+| Setup wizard (WiFi and Bluetooth) | ✅ works, tested (switched on in Settings) |
+| Sending WiFi details over Bluetooth | ✅ works, tested |
+| Model detection when pairing | ✅ works, tested |
+| Panel language dictionaries (PL, EN, DE) | ✅ available |
 | `language-download` | ❌ deliberately unavailable in the panel (needs an S-record file) |
 | Module firmware update (OTA) | ❌ left out, because it risks bricking the module |
 
@@ -507,7 +512,7 @@ profiles, editor, saving, brewing (success, refused recipe, cancel), destructive
 with confirmation and the 390 px mobile view.
 Pairing from the panel was tested on the simulator: start without credentials, pairing, cancelling,
 restart with saved credentials. The layout was checked for overflow at 1440, 1180, 1000, 820, 390 and 360 px.
-On the real machine **only reads** were performed.
+On the real machine only reads were performed at that time. Later the author also tested on it: brewing (including the Lightbrew and Sweet foam options and the milk → coffee pause), pairing from the panel, model detection, the interactive maintenance steps and the WiFi and Bluetooth setup.
 
 The bottom bar, statistics, maintenance guide, coffee link, duplicating, ordering and backup import were checked
 on the simulator in Chrome at 1280, 1024, 820, 390, 375 and 360 px, also in unpaired mode.
@@ -517,8 +522,8 @@ at 1280, 390 and 360 px: opening by itself, switching language inside the wizard
 only in a new session), opening from the banner and from Settings, a failed pairing with “Try again”,
 a successful pairing (server reply simulated in the test) and creating the first profile.
 
-Against a real-mode server (with and without `bleak`) the wizard was checked to be absent from every view, and its API
-answers `setup_disabled`. In the built-in simulator the Settings switch and the whole path with a trial pairing were checked.
+In an earlier version, against a real-mode server (with and without `bleak`) the wizard was absent from every view, and its API
+answered `setup_disabled`. In the built-in simulator the Settings switch and the whole path with a trial pairing were checked.
 The Bluetooth and WiFi steps were checked in Chrome in Polish, English and German (1280, 390 and 360 px):
 the whole path on the simulated module up to a real pairing with the machine simulator, a machine that never shows up
 on the network, cancelling while joining, a too short password, Bluetooth off, a missing `bleak` package and real
