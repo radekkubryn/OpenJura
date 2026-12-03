@@ -11,6 +11,7 @@ English version: [README.en.md](README.en.md).
 - **Edytor kawy** z podglądem na żywo. Ilustracja SVG zmienia się razem z parametrami.
 - **Parzenie z podglądem postępu** (ramki `@TV:`) i przyciskiem „Przerwij” (`@TG:FF`).
 - **Szybkie parzenie**: „Powtórz” ostatnią kawę jednym dotknięciem i link do konkretnej kawy (skrót na iPhonie, naklejka NFC).
+- **Zamówienie dla gości**: zbierasz kawy z menu i od domowników (z liczbą sztuk −/＋ i imieniem gościa), uruchamiasz raz, a panel parzy je po kolei i przed każdą następną pyta, czy kubek jest podstawiony.
 - **Ostrzeżenia ekspresu wszędzie**: liczba komunikatów na zakładce „Ekspres” i ostrzeżenie w oknie parzenia (np. „Brak ziaren”).
 - **Statystyki domowników**: kto ile pije, ulubione kawy, godziny parzenia, ostatnie parzenia.
 - **Stan ekspresu**: komunikaty, zużycie do konserwacji, liczniki, statystyki napojów.
@@ -19,6 +20,7 @@ English version: [README.en.md](README.en.md).
 - **Ustawienia**: twardość wody, auto-off, język, jednostki, tryb parzenia, moduł WiFi, kopia zapasowa profili.
 - **Wszystkie funkcje API**: konsola z 53 komendami biblioteki, wygenerowana z jej rejestru.
 - **Trzy języki panelu**: polski, angielski i niemiecki, wybierane osobno na każdym urządzeniu.
+- **Aplikacja mobilna**: panel jest zrobiony pod telefon, a na komputerze wygląda tak samo (jedna wąska kolumna). Skrót na ekranie początkowym ma ikonę w stylu panelu.
 - **[Kreator konfiguracji ekspresu](#kreator-konfiguracji-ekspresu-tylko-symulacja) (test, tylko w symulacji)**: język, sieć WiFi przez Bluetooth, parowanie i pierwszy profil, krok po kroku.
 
 ## Obsługiwane ekspresy
@@ -57,23 +59,30 @@ z numerem artykułu z **Ekspres → Urządzenie**.
 
 ## Jak to wygląda
 
-Zrzuty pochodzą z wbudowanego symulatora (`--simulator`) z profilami testowymi **Radek**, **Gosia** i **Zuzia**.
-Te profile są zapisane na stałe w [`data/profiles.simulator.json`](data/profiles.simulator.json),
+Zrzuty pochodzą z wbudowanego symulatora (`--simulator`) z profilami testowymi **Radek**, **Gosia** i **Zuzia**
+oraz przykładową historią parzeń (historia nie trafia do gita).
+Profile są zapisane na stałe w [`data/profiles.simulator.json`](data/profiles.simulator.json),
 więc symulator startuje z nimi od razu. Profile prawdziwego ekspresu są osobno, w `data/profiles.json`.
 Na prawdziwym ekspresie panel wygląda tak samo. Różnią się tylko komunikaty i liczniki.
 
+Panel jest aplikacją mobilną: wszystkie zrzuty są z ekranu telefonu (390 px), a na komputerze panel pokazuje ten sam
+układ jako jedną kolumnę o szerokości telefonu na środku okna. Napis „SYMULATOR” w nagłówku i przełącznik
+sparowania w Ustawieniach są tylko w trybie symulacji.
+
 ### Profile domowników
 
-![Wybór profilu](docs/screenshots/01-profile.jpg)
+<img src="docs/screenshots/01-profile.jpg" alt="Wybór profilu" width="260">
 
 Panel zaczyna od pytania „Kto dziś pije kawę?”. Każdy domownik ma własny profil z emoji, kolorem
 i licznikiem zaparzeń. Wybrany profil przeglądarka zapamiętuje, więc na telefonie wybiera się go raz.
 
-![Moje kawy](docs/screenshots/02-moje-kawy.jpg)
+<img src="docs/screenshots/02-moje-kawy.jpg" alt="Moje kawy" width="260">
 
-„Moje kawy” to zapisane napoje danej osoby. Na karcie widać ilustrację napoju, jego parametry
-(moc, ilość wody, temperatura, pianka), notatkę i liczbę zaparzeń. Kawę parzy się jednym przyciskiem „Parz”.
-Nad kawami jest ostatnio parzona kawa z przyciskiem „Powtórz”.
+„Moje kawy” to zapisane napoje danej osoby. Na karcie widać ilustrację napoju, jego nazwę, liczbę zaparzeń
+i skrót parametrów (moc, ilość wody, temperatura). Pełne parametry i notatka są w edytorze.
+Kawę parzy się jednym przyciskiem „Parz”. Nad kawami jest ostatnio parzona kawa z przyciskiem „Powtórz”.
+Na górze przełącznik „Moje kawy | Menu ekspresu” przełącza się między własnymi kawami a menu ekspresu.
+Dotknięcie imienia w nagłówku otwiera „Edytuj profil” i „Zmień profil”.
 
 Przycisk „⋯” na karcie otwiera opcje kawy: edycję, duplikat, kopię do innego profilu, przesunięcie
 wcześniej albo dalej, link do skrótu i usunięcie. Na komputerze kolejność zmienia się też przeciąganiem kart.
@@ -84,35 +93,37 @@ zapisać go na naklejce NFC przy ekspresie. Potwierdzenie zostaje, więc sam lin
 
 ### Edytor kawy
 
-![Edytor kawy](docs/screenshots/03-edytor.jpg)
+<img src="docs/screenshots/03-edytor.jpg" alt="Edytor kawy" width="260">
 
 Na górze edytora wybiera się napój z menu ekspresu, a niżej ustawia jego parametry.
-Zakresy suwaków pochodzą z profilu ekspresu (na zrzutach E8, EF1120).
-Ilustracja po lewej zmienia się na żywo razem z suwakami. W napojach mlecznych rosną też warstwy mleka i pianki.
+Zakresy suwaków pochodzą z profilu ekspresu (na zrzutach E8, EF1120). Moc to dziesięć pasków do dotknięcia.
+Podgląd pod paskiem napojów zmienia się na żywo razem z parametrami. W napojach mlecznych rosną też warstwy mleka i pianki.
+Na telefonie edytor zajmuje cały ekran, a przyciski „Zaparz bez zapisu” i „Zapisz zmiany” są przyklejone do dołu.
 Opcje oznaczone „Eksperymentalne” nie były jeszcze testowane na prawdziwym E8.
 
 ### Parzenie
 
-![Potwierdzenie parzenia](docs/screenshots/04-potwierdzenie.jpg)
+<img src="docs/screenshots/04-potwierdzenie.jpg" alt="Potwierdzenie parzenia" width="260">
 
-Każde parzenie wymaga potwierdzenia. Okno pokazuje podsumowanie przepisu i adres ekspresu, do którego trafi polecenie.
-Jeśli ekspres zgłasza problem (np. „Brak ziaren”, „Uzupełnij wodę”), okno pokazuje też ostrzeżenie z ostatnio odczytanym stanem.
+Każde parzenie wymaga potwierdzenia. Panel wysuwany od dołu pokazuje podsumowanie przepisu i adres ekspresu,
+do którego trafi polecenie. „Parz teraz” jest nieaktywne, dopóki nie zaznaczysz „Rozumiem i potwierdzam”.
+Jeśli ekspres zgłasza problem (np. „Brak ziaren”, „Uzupełnij wodę”), panel pokazuje też ostrzeżenie z ostatnio odczytanym stanem.
 
-![Parzenie z postępem](docs/screenshots/05-parzenie.jpg)
+<img src="docs/screenshots/05-parzenie.jpg" alt="Parzenie z postępem" width="260">
 
 W trakcie parzenia panel pokazuje postęp z ramek `@TV:` ekspresu: procent i aktualny krok, np. „Nalewanie wody”.
 Ilustracja napełnia się razem z postępem. „Przerwij” wysyła `@TG:FF` i zatrzymuje parzenie.
 
 ### Menu ekspresu
 
-![Menu ekspresu](docs/screenshots/06-menu.jpg)
+<img src="docs/screenshots/06-menu.jpg" alt="Menu ekspresu" width="260">
 
 Menu zawiera wszystkie napoje z profilu Twojego ekspresu (na zrzutach 12 napojów E8, EF1120). Każdy można zaparzyć z ustawieniami domyślnymi
-albo dostosować („Dostosuj”) i zapisać do swojego profilu.
+albo dostosować („Dostosuj”) i zapisać do swojego profilu. Menu otwiera się przełącznikiem „Menu ekspresu” na górze zakładki „Moje kawy”.
 
 ### Stan ekspresu
 
-![Stan ekspresu](docs/screenshots/07-machine.jpg)
+<img src="docs/screenshots/07-machine.jpg" alt="Stan ekspresu" width="260">
 
 Ten widok pokazuje komunikaty ekspresu (np. „Brak ziaren”, „Wymagane czyszczenie”) i zużycie przed konserwacją:
 czyszczenie, filtr i odkamienianie. Niżej są liczniki i statystyki napojów. „Szybkie akcje” blokują panel
@@ -125,7 +136,7 @@ pojawia się na zakładce „Ekspres” (czerwona przy braku wody, ziaren itp., 
 
 ### Statystyki
 
-![Statystyki](docs/screenshots/14-statystyki.jpg)
+<img src="docs/screenshots/14-statystyki.jpg" alt="Statystyki" width="260">
 
 Statystyki pokazują kawy zaparzone z panelu: ile dziś, w tygodniu, w miesiącu i łącznie, kto ile pije,
 ulubione kawy (z emoji osób, które je piją), godziny parzenia i ostatnie parzenia z wynikiem
@@ -135,52 +146,58 @@ Zrzut pokazuje przykładową historię wygenerowaną dla symulatora.
 
 ### Konserwacja
 
-![Konserwacja](docs/screenshots/08-care.jpg)
+<img src="docs/screenshots/08-care.jpg" alt="Konserwacja" width="260">
 
 Stąd uruchamia się zdalnie czyszczenie, odkamienianie, wymianę filtra oraz płukanie i czyszczenie układu mleka.
-Proces, o który prosi ekspres, jest wyróżniony.
+Procesy są na liście, a ten, o który prosi ekspres, jest na górze i wyróżniony.
 Każdy proces wymaga potwierdzenia, bo trzeba przy nim podejść do ekspresu (tabletka, odkamieniacz, woda).
 
 <img src="docs/screenshots/17-mobile-kreator.jpg" alt="Kreator konserwacji" width="300">
 
-Po starcie procesu panel otwiera kreator. Pokazuje bieżący krok („Opróżnij tackę”, „Wrzuć tabletkę”),
-listę kroków za nami i przycisk „Zrobione, dalej”, gdy ekspres czeka na potwierdzenie.
+Po starcie procesu panel otwiera kreator na cały ekran. Pokazuje bieżący krok dużą czcionką („Opróżnij tackę”, „Wrzuć tabletkę”),
+listę kroków jako listę kontrolną i przycisk „Zrobione, dalej”, gdy ekspres czeka na potwierdzenie.
+Są też „Następny krok”, „Przerwij” i link „Pomiń krok quality assistant”.
 Zamknięcie okna nie przerywa procesu, a „Śledź trwający proces” wraca do niego później.
 Kreator jest **eksperymentalny**: kroki procesów odtworzono z aplikacji J.O.E. i sprawdzono tylko na symulatorze.
 
 ### Ustawienia
 
-![Ustawienia](docs/screenshots/09-settings.jpg)
+<img src="docs/screenshots/09-settings.jpg" alt="Ustawienia" width="260">
 
-Na górze jest **język panelu** (polski, angielski, niemiecki). Ustawienia ekspresu niżej to twardość wody,
-auto-off, język wyświetlacza ekspresu, jednostki, tryb parzenia i moduł WiFi.
-Zapis każdej zmiany w ekspresie wymaga potwierdzenia. Tu jest też ponowne parowanie, np. po zmianie IP.
+Na górze jest **język panelu** (polski, angielski, niemiecki). Ustawienia ekspresu niżej to twardość wody
+(suwak z przyciskiem „Zapisz”) oraz auto-off, język wyświetlacza ekspresu, jednostki, tryb parzenia i quality assistant
+jako wiersze: dotknięcie wiersza otwiera panel z opcjami, a „Zapisz” prosi jeszcze o potwierdzenie.
+Dalej jest moduł WiFi. Zapis każdej zmiany w ekspresie wymaga potwierdzenia. Tu jest też ponowne parowanie, np. po zmianie IP.
 
 Na dole jest **kopia zapasowa profili**: „Pobierz kopię” zapisuje profile i kawy do pliku JSON,
 a „Wczytaj kopię” dodaje profile z pliku do obecnych albo zastępuje wszystkie (po potwierdzeniu).
 Kopia działa także bez sparowanego ekspresu.
 
-W trybie symulacji jest tu też przełącznik [kreatora konfiguracji ekspresu](#kreator-konfiguracji-ekspresu-tylko-symulacja).
+W trybie symulacji są tu też dwa przełączniki: [kreatora konfiguracji ekspresu](#kreator-konfiguracji-ekspresu-tylko-symulacja)
+oraz „Symulator: sparowanie z ekspresem” (patrz [Tryby symulacji](#tryby-symulacji)).
 
 ### Wszystkie funkcje API
 
-![Wszystkie funkcje](docs/screenshots/10-advanced.jpg)
+<img src="docs/screenshots/10-advanced.jpg" alt="Wszystkie funkcje" width="260">
 
 Konsola zawiera wszystkie 53 komendy biblioteki `jura-connect`, z wyszukiwarką i opisami.
-Komendy tylko do odczytu działają od razu. Komendy, które coś zmieniają, są oznaczone ⚠️ i wymagają potwierdzenia.
+Przyciski „Odczyt”, „Zmieniają stan” i „Niedostępne” wybierają grupę komend, a wyszukiwarka przeszukuje wszystkie grupy.
+Komendy tylko do odczytu działają od razu. Komendy z grupy „Zmieniają stan” wymagają potwierdzenia.
+Wynik komendy pojawia się w konsoli zadokowanej nad dolnym paskiem (dotknij jej, żeby ją rozwinąć).
 
 ### Parowanie z panelu
 
-![Parowanie](docs/screenshots/11-parowanie.jpg)
+<img src="docs/screenshots/11-parowanie.jpg" alt="Parowanie" width="260">
 
-Bez parowania panel prowadzi przez nie krok po kroku. „Szukaj w sieci” znajduje ekspres sam,
-a potem wystarczy kliknąć „Paruj” i nacisnąć OK na ekspresie.
+Bez parowania panel prowadzi przez nie krok po kroku. Okno parowania wysuwa się od dołu.
+„Szukaj w sieci” znajduje ekspres sam, a potem wystarczy kliknąć „Paruj” i nacisnąć OK na ekspresie.
+Adres IP można też wpisać ręcznie.
 
 ### Kreator konfiguracji ekspresu (tylko symulacja)
 
 Kreator prowadzi od ekspresu „prosto z pudełka” do pierwszej kawy z panelu: język, sieć WiFi dla ekspresu
-(przez Bluetooth), parowanie z tym komputerem i pierwszy profil domownika. Wszystko w jednym oknie, krok po kroku,
-z paskiem postępu („Krok 2 z 5: Ekspres”) i przyciskiem „Wstecz” na każdym etapie.
+(przez Bluetooth), parowanie z tym komputerem i pierwszy profil domownika. Każdy krok zajmuje cały ekran,
+z paskiem postępu („Krok 2 z 5: Ekspres”) i okrągłym przyciskiem „Wstecz” obok głównego przycisku.
 
 > **Status: funkcja testowa, tylko w trybie symulacji.** Moduł WiFi Connect V2 przyjmuje dane sieci przez Bluetooth
 > protokołem, którego jeszcze nie znamy (aplikacja J.O.E. go nie publikuje). Dlatego kreator działa dziś tylko
@@ -190,12 +207,13 @@ z paskiem postępu („Krok 2 z 5: Ekspres”) i przyciskiem „Wstecz” na ka�
 
 #### Włączanie
 
-![Kreator konfiguracji w Ustawieniach](docs/screenshots/19-kreator-ustawienia.jpg)
+<img src="docs/screenshots/19-kreator-ustawienia.jpg" alt="Kreator konfiguracji w Ustawieniach" width="260">
 
 **Ustawienia → Kreator konfiguracji → przełącznik „Wyłączony/Włączony”.** Przełącznik jest tylko w trybie symulacji
 i domyślnie wyłączony. Ustawienie dotyczy tego urządzenia (przeglądarki), więc każdy domownik włącza je u siebie.
 Po włączeniu obok pojawia się przycisk „Kreator konfiguracji”, a gdy ekspres nie jest sparowany
-(`--simulate-setup`), kreator otwiera się sam po wejściu do panelu i jest też na banerze „Ekspres niesparowany”.
+(`--simulate-setup` albo wyłączone „Sparowanie” w symulatorze), kreator otwiera się sam po wejściu do panelu
+i jest też na banerze „Ekspres niesparowany”.
 
 #### Krok po kroku
 
@@ -227,7 +245,7 @@ Po włączeniu obok pojawia się przycisk „Kreator konfiguracji”, a gdy eksp
 
 4. **Sieć WiFi dla ekspresu.**
    - Nazwa sieci jest podpowiadana z sieci komputera z panelem, jeśli system ją ujawnia (macOS zwykle ukrywa).
-   - Hasło ma przycisk 👁 do podglądu. Puste hasło jest dozwolone tylko dla sieci otwartej.
+   - Hasło ma przycisk z okiem do podglądu. Puste hasło jest dozwolone tylko dla sieci otwartej.
    - Panel przypomina, że moduł obsługuje tylko sieci 2,4 GHz (kanały 1–11), a gdy komputer jest w sieci 5 GHz,
      pokazuje osobne ostrzeżenie.
    - Czerwona ramka „Uwaga”: błędne dane odetną moduł od sieci i pomoże dopiero reset modułu na ekspresie.
@@ -256,10 +274,17 @@ do następnego otwarcia panelu.
 
 | | `python run.py --simulator` | `python run.py --simulate-setup` |
 |---|---|---|
-| Ekspres w panelu | wbudowany symulator, zawsze „sparowany” | brak parowania na starcie |
+| Ekspres w panelu | wbudowany symulator, domyślnie „sparowany” (przełącznik w Ustawieniach) | brak parowania na starcie |
 | Moduł WiFi | symulowany | symulowany |
 | Parowanie w kreatorze | **próbne**: prawdziwy handshake z symulowanym ekspresem, nic się nie zapisuje | **prawdziwe** z symulatorem ekspresu na tym komputerze |
 | Dane | `profiles.simulator.json` | `credentials.simulate.json`, `profiles.simulate.json`, `history.simulate.jsonl` (świeży start za każdym razem) |
+
+**Przełącznik sparowania (tylko `--simulator`).** W Ustawieniach jest przełącznik „Symulator: sparowanie z ekspresem”.
+Po wyłączeniu panel zachowuje się jak przed sparowaniem: baner, okno parowania i kreator konfiguracji, a parzenie
+i odczyty proszą o parowanie. „Szukaj w sieci” znajduje wtedy sam wbudowany symulator, więc można go sparować ponownie
+(próbne parowanie, nic się nie zapisuje) i panel wraca do stanu „sparowany”. Stan przełącznika jest tylko w pamięci serwera,
+więc po restarcie znów jest „sparowany”. Poza symulatorem serwer odrzuca to żądanie (`404`), a w trakcie parzenia
+odpowiada `409`.
 
 Symulator nigdy nie paruje się z adresem spoza tego komputera, więc prawdziwy ekspres w sieci nie dostanie prośby
 o parowanie. `--simulate-setup` ma warianty błędów do testów: `join-fail` (ekspres nie pojawia się w sieci)
@@ -280,18 +305,18 @@ na prawdziwym module.
 
 ### Telefon
 
-<img src="docs/screenshots/13-mobile-profile.jpg" alt="Wybór profilu na telefonie" width="240"> <img src="docs/screenshots/12-mobile.jpg" alt="Moje kawy na telefonie" width="240"> <img src="docs/screenshots/16-mobile-opcje-kawy.jpg" alt="Opcje kawy na telefonie" width="240"> <img src="docs/screenshots/15-mobile-statystyki.jpg" alt="Statystyki na telefonie" width="240">
+<img src="docs/screenshots/16-mobile-opcje-kawy.jpg" alt="Opcje kawy na telefonie" width="240"> <img src="web/icons/icon-192.png" alt="Ikona skrótu na ekranie początkowym" width="120">
 
-Na telefonie i tablecie zakładki są w pasku przypiętym do dołu ekranu: Moje kawy, Menu, Ekspres, Statystyki
-i „Więcej” (Konserwacja, Ustawienia, Wszystkie funkcje). Górny pasek ma jeden wiersz.
-Wybór profilu mieści się na jednym ekranie: mniejsza animowana kawa stoi obok nagłówka,
-a kafelki wszystkich domowników są widoczne bez przewijania. W „Moich kawach” nagłówek profilu ma jeden wiersz,
-a kawy są mniejszymi kartami, po dwie w rzędzie. Opcje kawy („⋯”) wysuwają się od dołu ekranu.
+Panel ma jeden układ, zrobiony pod telefon, na każdej szerokości ekranu. Zakładki są w pasku przypiętym do dołu:
+Moje kawy, Ekspres, Statystyki i „Więcej” (Konserwacja, Ustawienia, Wszystkie funkcje). Menu ekspresu to przełącznik
+na górze zakładki „Moje kawy”. Wybór profilu mieści się na jednym ekranie, a kawy są kartami po dwie w rzędzie.
+Opcje kawy („⋯”), potwierdzenie parzenia i parowanie wysuwają się od dołu ekranu, a edytor i kreatory zajmują cały ekran.
+Na komputerze ten sam układ stoi w jednej kolumnie o szerokości telefonu.
 
-Układ dopasowuje się do ekranu telefonu, więc kawę można zaparzyć z kanapy.
+Dzięki temu kawę można zaparzyć z kanapy.
 Wystarczy otworzyć adres z sekcji [Uruchomienie](#uruchomienie) w przeglądarce telefonu w tej samej sieci WiFi.
 Panel można dodać do ekranu początkowego: w Safari albo Chrome na iPhonie „Udostępnij” → „Do ekranu początkowego”,
-w Chrome na Androidzie „Dodaj do ekranu głównego”. Skrót ma ikonę z filiżanką z logo, a przy otwarciu
+w Chrome na Androidzie „Dodaj do ekranu głównego”. Skrót ma ikonę z filiżanką na bursztynowym tle, w stylu panelu (`web/icons/apple-touch-icon.png`, 180 × 180 px), a przy otwarciu
 panel pokazuje krótką animację parującej filiżanki. Jeśli skrót był dodany wcześniej, usuń go i dodaj ponownie,
 bo telefon zapamiętuje starą ikonę.
 
@@ -384,7 +409,7 @@ Przy pierwszym starcie system może zapytać o połączenia przychodzące. Zgoda
 Jeśli na tym komputerze nie ma jeszcze parowania (brak wpisu `JuraE8` w `credentials.json`
 jura-connect), serwer startuje w trybie **niesparowanym** i panel pokazuje przycisk **„Sparuj ekspres”**:
 
-1. Kliknij „Sparuj ekspres” (baner, pasek boczny albo dowolny widok wymagający ekspresu).
+1. Kliknij „Sparuj ekspres” (baner albo dowolny widok wymagający ekspresu).
 2. „Szukaj w sieci” znajdzie ekspres przez rozgłoszenie UDP, to samo, którego używa J.O.E. Możesz też wpisać adres IP ręcznie.
 3. Kliknij „Paruj” i w ciągu 120 s naciśnij **OK** na wyświetlaczu ekspresu.
 
@@ -405,6 +430,7 @@ tools/check_locales.py  kompletność słowników (klucze, zmienne, liczba mnoga
 docs/screenshots/    zrzuty ekranu do README (symulator)
 web/                 SPA bez frameworka i bez CDN (działa offline)
   icons/             ikona panelu (icon.svg) i jej wersje PNG dla iPhone'a, Androida i przeglądarki
+  fonts/             czcionki Inter i Space Grotesk (licencja OFL, teksty licencji obok), serwowane lokalnie
   js/app.js          widoki, edytor, parzenie, statystyki, kreatory (konfiguracji i konserwacji), konsola
   js/drinks.js       parametryczne ilustracje SVG napojów (nazwy wszystkich napojów ekspresów V2)
   js/i18n.js         nazwy alertów, stanów, ustawień i procesów (przez słowniki)
@@ -495,6 +521,17 @@ pełna ścieżka na symulowanym module aż do prawdziwego parowania z symulatore
 w sieci, anulowanie w trakcie łączenia, za krótkie hasło, wyłączony Bluetooth, brak paczki `bleak` i prawdziwy Bluetooth
 na tym Macu (Bluetooth nie odpowiedział, najpewniej z braku zgody systemu: komunikat i wskazówka). Hasło testowe nie pojawiło się w logu serwera, w plikach danych,
 w `/api/jobs`, `/api/gateway`, `/api/setup/status` ani w pamięci przeglądarki.
+
+Wpisy w tej sekcji o układzie, szerokościach ekranu i zrzutach (także w części o wersjach językowych) dotyczą
+poprzedniego układu z paskiem bocznym. Nowy układ, tylko mobilny, i przełącznik sparowania sprawdzono w Chrome
+na wbudowanym symulatorze: wszystkie widoki przy 390 px, a przy 1280 px Moje kawy, edytor, potwierdzenie parzenia,
+okno parowania, kreator konserwacji, pierwszy krok kreatora konfiguracji i „Wszystkie funkcje”.
+Sprawdzono: edytor (pasek mocy), potwierdzenie
+parzenia (przycisk nieaktywny do zaznaczenia pola), parzenie z postępem, kreator konserwacji, ustawienia z panelem opcji
+i potwierdzeniem zapisu, „Wszystkie funkcje” z filtrami i konsolą, okno parowania oraz kreator konfiguracji od początku
+do końca (z parowaniem). Przełącznik sparowania sprawdzono przez API: wyłączenie, ponowne parowanie przez „Szukaj w sieci”,
+parzenie i odczyt po nim, `409` w trakcie parzenia i `404` poza symulatorem (`--simulate-setup`).
+**Nie sprawdzono** dodawania skrótu na ekranie początkowym iPhone'a (Chrome ani Safari) ani Safari na iOS w ogóle.
 
 Wersje językowe sprawdzono na symulatorze w Chrome:
 

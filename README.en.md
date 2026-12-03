@@ -11,6 +11,7 @@ Polska wersja: [README.md](README.md).
 - **Coffee editor** with a live preview. The SVG illustration changes together with the parameters.
 - **Brewing with progress** (`@TV:` frames) and a “Stop” button (`@TG:FF`).
 - **Quick brew**: “Again” repeats the last coffee with one tap, and a link opens one specific coffee (iPhone shortcut, NFC sticker).
+- **Order for guests**: collect coffees from the menu and from household members (with a −/＋ count and the guest's name), start once, and the panel brews them one after another, asking before each next one whether a cup is in place.
 - **Machine warnings everywhere**: a message count on the “Machine” tab and a warning in the brew dialog (e.g. “No beans”).
 - **Household statistics**: who drinks how much, favourite coffees, brewing hours, recent brews.
 - **Machine status**: messages, maintenance wear, counters, drink statistics.
@@ -19,6 +20,7 @@ Polska wersja: [README.md](README.md).
 - **Settings**: water hardness, auto off, display language, units, brewing mode, WiFi module, profile backup.
 - **All API functions**: a console with the library's 53 commands, generated from its registry.
 - **Three panel languages**: Polish, English and German, chosen separately on each device.
+- **A mobile app**: the panel is built for a phone and looks the same on a computer (one narrow column). The home-screen shortcut has an icon in the panel's style.
 - **[Machine setup wizard](#machine-setup-wizard-simulation-only) (test, simulation only)**: language, WiFi network over Bluetooth, pairing and a first profile, step by step.
 
 ## Supported machines
@@ -57,24 +59,30 @@ from **Machine → Device**.
 
 ## What it looks like
 
-The screenshots come from the built-in simulator (`--simulator`) with English demo profiles.
-The repository ships Polish demo profiles (**Radek**, **Gosia**, **Zuzia**) in
-[`data/profiles.simulator.json`](data/profiles.simulator.json), so the simulator starts with them straight away.
-The real machine's profiles are kept separately in `data/profiles.json`.
+The screenshots come from the built-in simulator (`--simulator`) with the demo profiles **Radek**, **Gosia** and **Zuzia**
+(Polish coffee names) and a sample brew history (the history is not tracked by git).
+The profiles are shipped in [`data/profiles.simulator.json`](data/profiles.simulator.json), so the simulator starts
+with them straight away. The real machine's profiles are kept separately in `data/profiles.json`.
 With a real machine the panel looks the same; only the messages and counters differ.
+
+The panel is a mobile app: every screenshot is a phone screen (390 px), and on a computer the panel shows the same
+layout as one phone-width column in the middle of the window. The “SIMULATOR” label in the header and the pairing
+switch in Settings exist only in simulation mode.
 
 ### Household profiles
 
-![Profile picker](docs/screenshots/en/01-profile.jpg)
+<img src="docs/screenshots/en/01-profile.jpg" alt="Profile picker" width="260">
 
 The panel starts with “Who's having coffee?”. Every household member has a profile with an emoji, a colour
 and a brew count. The browser remembers the chosen profile, so on a phone you pick it once.
 
-![My coffees](docs/screenshots/en/02-my-coffees.jpg)
+<img src="docs/screenshots/en/02-my-coffees.jpg" alt="My coffees" width="260">
 
-“My coffees” are one person's saved drinks. A card shows the drink's illustration, its parameters
-(strength, water amount, temperature, foam), a note and the brew count. One “Brew” button makes the coffee.
-Above the coffees is the last one brewed, with an “Again” button.
+“My coffees” are one person's saved drinks. A card shows the drink's illustration, its name, the brew count
+and a short summary of the parameters (strength, water amount, temperature). The full parameters and the note
+are in the editor. One “Brew” button makes the coffee. Above the coffees is the last one brewed, with an “Again” button.
+At the top, the “My coffees | Machine menu” switch moves between your own coffees and the machine's menu.
+Tapping the name in the header opens “Edit profile” and “Switch profile”.
 
 The “⋯” button on a card opens the coffee's options: edit, duplicate, copy to another profile, move up
 or down, shortcut link and delete. On a computer you can also reorder by dragging cards.
@@ -85,35 +93,38 @@ write it to an NFC sticker next to the machine. The confirmation stays, so the l
 
 ### Coffee editor
 
-![Coffee editor](docs/screenshots/en/03-editor.jpg)
+<img src="docs/screenshots/en/03-editor.jpg" alt="Coffee editor" width="260">
 
 At the top of the editor you pick a drink from the machine's menu; below, you set its parameters.
-Slider ranges come from the machine profile (E8, EF1120 in the screenshots).
-The illustration on the left changes live with the sliders; for milk drinks the milk and foam layers grow too.
+Slider ranges come from the machine profile (E8, EF1120 in the screenshots). Strength is ten bars you tap.
+The preview under the drink strip changes live with the parameters; for milk drinks the milk and foam layers grow too.
+On a phone the editor fills the screen, and “Brew without saving” and “Save changes” stay pinned to the bottom.
 Options marked “Experimental” have not been tested on a real E8 yet.
 
 ### Brewing
 
-![Brew confirmation](docs/screenshots/en/04-confirm.jpg)
+<img src="docs/screenshots/en/04-confirm.jpg" alt="Brew confirmation" width="260">
 
-Every brew needs confirmation. The dialog shows a summary of the recipe and the address of the machine that gets the order.
-If the machine reports a problem (e.g. “No beans”, “Fill the water tank”), the dialog also shows a warning with the last status read.
+Every brew needs confirmation. A panel that slides up from the bottom shows a summary of the recipe and the address
+of the machine that gets the order. “Brew now” stays disabled until you tick “I understand and confirm”.
+If the machine reports a problem (e.g. “No beans”, “Fill the water tank”), the panel also shows a warning with the last status read.
 
-![Brewing with progress](docs/screenshots/en/05-brewing.jpg)
+<img src="docs/screenshots/en/05-brewing.jpg" alt="Brewing with progress" width="260">
 
 While brewing, the panel shows the progress from the machine's `@TV:` frames: percentage and current step,
 e.g. “Pouring water”. The illustration fills up with the progress. “Stop” sends `@TG:FF` and stops the brew.
 
 ### Machine menu
 
-![Machine menu](docs/screenshots/en/06-menu.jpg)
+<img src="docs/screenshots/en/06-menu.jpg" alt="Machine menu" width="260">
 
 The menu lists every drink in your machine's profile (12 drinks of the E8, EF1120 in the screenshots).
 Each can be brewed with the default settings or adjusted (“Adjust”) and saved to your profile.
+The menu opens with the “Machine menu” switch at the top of the “My coffees” tab.
 
 ### Machine status
 
-![Machine status](docs/screenshots/en/07-machine.jpg)
+<img src="docs/screenshots/en/07-machine.jpg" alt="Machine status" width="260">
 
 This view shows the machine's messages (e.g. “No beans”, “Cleaning needed”) and wear before maintenance:
 cleaning, filter and descaling. Below are the counters and drink statistics. “Quick actions” lock the machine's
@@ -126,7 +137,7 @@ so the J.O.E. app keeps access to the module. The number of messages that need a
 
 ### Statistics
 
-![Statistics](docs/screenshots/en/14-statistics.jpg)
+<img src="docs/screenshots/en/14-statistics.jpg" alt="Statistics" width="260">
 
 Statistics show coffees brewed from the panel: today, this week, this month and in total, who drinks how much,
 favourite coffees (with the emoji of the people who drink them), brewing hours and recent brews with their result
@@ -136,53 +147,59 @@ The screenshot shows sample history generated for the simulator.
 
 ### Maintenance
 
-![Maintenance](docs/screenshots/en/08-maintenance.jpg)
+<img src="docs/screenshots/en/08-maintenance.jpg" alt="Maintenance" width="260">
 
 From here you start cleaning, descaling, filter change, and milk system rinse and cleaning remotely.
-The process the machine asks for is highlighted.
+The processes are a list, and the one the machine asks for is at the top and highlighted.
 Every process needs confirmation, because you have to go to the machine (tablet, descaler, water).
 
 <img src="docs/screenshots/en/17-mobile-maintenance-wizard.jpg" alt="Maintenance guide" width="300">
 
-Once a process starts, the panel opens a guide. It shows the current step (“Empty the tray”, “Insert the tablet”),
-the steps already done and a “Done, next” button when the machine waits for confirmation.
+Once a process starts, the panel opens a full-screen guide. It shows the current step in large type (“Empty the tray”,
+“Insert the tablet”), the steps already done as a checklist and a “Done, next” button when the machine waits for confirmation.
+There are also “Next step”, “Stop” and a “Skip the quality assistant step” link.
 Closing the window does not stop the process; “Follow running process” returns to it later.
 The guide is **experimental**: the process steps were reverse-engineered from the J.O.E. app and checked on the simulator only.
 
 ### Settings
 
-![Settings](docs/screenshots/en/09-settings.jpg)
+<img src="docs/screenshots/en/09-settings.jpg" alt="Settings" width="260">
 
-At the top is the **panel language** (Polish, English, German). The machine settings below are water hardness,
-auto off, the machine's display language, units, brewing mode and the WiFi module.
-Every change saved to the machine needs confirmation. Re-pairing, e.g. after an IP change, is here too.
+At the top is the **panel language** (Polish, English, German). The machine settings below are water hardness
+(a slider with a “Save” button) and auto off, the machine's display language, units, brewing mode and quality assistant
+as rows: tapping a row opens a panel with the options, and “Save” still asks for confirmation.
+Next comes the WiFi module. Every change saved to the machine needs confirmation. Re-pairing, e.g. after an IP change, is here too.
 
 At the bottom is the **profile backup**: “Download backup” saves profiles and coffees to a JSON file,
 and “Load backup” adds the profiles from a file to the current ones or replaces all of them (after confirmation).
 The backup also works without a paired machine.
 
-In simulation mode the switch for the [machine setup wizard](#machine-setup-wizard-simulation-only) is here too.
+In simulation mode there are two more switches here: the [machine setup wizard](#machine-setup-wizard-simulation-only)
+and “Simulator: pairing with the machine” (see [Simulation modes](#simulation-modes)).
 
 ### All API functions
 
-![All functions](docs/screenshots/en/10-advanced.jpg)
+<img src="docs/screenshots/en/10-advanced.jpg" alt="All functions" width="260">
 
 The console holds all 53 commands of the `jura-connect` library, with search and descriptions.
-Read-only commands run straight away. Commands that change something are marked ⚠️ and need confirmation.
+The “Read”, “Change state” and “Unavailable” buttons pick a group of commands, and the search looks through every group.
+Read-only commands run straight away. Commands in the “Change state” group need confirmation.
+A command's result appears in the console docked above the bottom bar (tap it to expand).
 Command descriptions come from the library and stay in English in every panel language.
 
 ### Pairing from the panel
 
-![Pairing](docs/screenshots/en/11-pairing.jpg)
+<img src="docs/screenshots/en/11-pairing.jpg" alt="Pairing" width="260">
 
-Without a pairing the panel walks you through it. “Search the network” finds the machine by itself;
-then click “Pair” and press OK on the machine.
+Without a pairing the panel walks you through it. The pairing dialog slides up from the bottom.
+“Search the network” finds the machine by itself; then click “Pair” and press OK on the machine.
+You can also type the IP address by hand.
 
 ### Machine setup wizard (simulation only)
 
 The wizard takes you from a machine “straight out of the box” to the first coffee from the panel: language,
-the machine's WiFi network (over Bluetooth), pairing with this computer and a first household profile. All in one
-dialog, step by step, with a progress bar (“Step 2 of 5: Machine”) and a Back button at every stage.
+the machine's WiFi network (over Bluetooth), pairing with this computer and a first household profile. Every step
+fills the screen, with a progress bar (“Step 2 of 5: Machine”) and a round Back button beside the main button.
 
 > **Status: a test feature, simulation only.** The WiFi Connect V2 module takes the network details over Bluetooth
 > with a protocol we do not know yet (the J.O.E. app does not publish it). So today the wizard works only with
@@ -192,12 +209,13 @@ dialog, step by step, with a progress bar (“Step 2 of 5: Machine”) and a Bac
 
 #### Switching it on
 
-![Setup wizard in Settings](docs/screenshots/en/19-wizard-settings.jpg)
+<img src="docs/screenshots/en/19-wizard-settings.jpg" alt="Setup wizard in Settings" width="260">
 
 **Settings → Setup wizard → the “Off/On” switch.** The switch exists only in simulation and is off by default.
 The setting applies to that device (browser), so each household member switches it on for themselves.
-Once on, a “Setup wizard” button appears next to it, and when the machine is not paired (`--simulate-setup`)
-the wizard opens by itself when you open the panel and is also on the “Machine not paired” banner.
+Once on, a “Setup wizard” button appears next to it, and when the machine is not paired (`--simulate-setup`, or
+“Pairing” switched off in the simulator) the wizard opens by itself when you open the panel and is also on the
+“Machine not paired” banner.
 
 #### Step by step
 
@@ -227,7 +245,7 @@ the wizard opens by itself when you open the panel and is also on the “Machine
 
 4. **WiFi network for the machine.**
    - The network name is suggested from the panel computer's network when the system reveals it (macOS usually hides it).
-   - The password has a 👁 button to show it. An empty password is allowed only for an open network.
+   - The password has an eye button to show it. An empty password is allowed only for an open network.
    - The panel reminds you that the module supports only 2.4 GHz networks (channels 1–11), and shows a separate
      warning when the computer is on a 5 GHz network.
    - A red “Warning” box: wrong details cut the module off the network and only a reset of the module on the
@@ -257,10 +275,17 @@ the panel is opened again.
 
 | | `python run.py --simulator` | `python run.py --simulate-setup` |
 |---|---|---|
-| Machine in the panel | built-in simulator, always “paired” | not paired at start |
+| Machine in the panel | built-in simulator, “paired” by default (switch in Settings) | not paired at start |
 | WiFi module | simulated | simulated |
 | Pairing in the wizard | **a trial**: a real handshake with the simulated machine, nothing saved | **real**, with the machine simulator on this computer |
 | Data | `profiles.simulator.json` | `credentials.simulate.json`, `profiles.simulate.json`, `history.simulate.jsonl` (fresh start every time) |
+
+**The pairing switch (`--simulator` only).** Settings has a “Simulator: pairing with the machine” switch.
+When it is off, the panel behaves as it does before pairing: the banner, the pairing dialog and the setup wizard,
+and brewing and reads ask for pairing. “Search the network” then finds the built-in simulator itself, so you can pair
+it again (a trial pairing, nothing is saved) and the panel returns to “paired”. The switch state lives only in
+the server's memory, so after a restart it is “paired” again. Outside the simulator the server refuses the request
+(`404`), and during a brew it answers `409`.
 
 The simulator never pairs with an address that is not on this computer, so a real machine on the network gets no
 pairing request. `--simulate-setup` has failure variants for testing: `join-fail` (the machine never shows up on the
@@ -282,18 +307,19 @@ on a real module.
 
 ### Phone
 
-<img src="docs/screenshots/en/13-mobile-profile.jpg" alt="Profile picker on a phone" width="240"> <img src="docs/screenshots/en/12-mobile.jpg" alt="My coffees on a phone" width="240"> <img src="docs/screenshots/en/16-mobile-coffee-options.jpg" alt="Coffee options on a phone" width="240"> <img src="docs/screenshots/en/15-mobile-statistics.jpg" alt="Statistics on a phone" width="240">
+<img src="docs/screenshots/en/16-mobile-coffee-options.jpg" alt="Coffee options on a phone" width="240"> <img src="web/icons/icon-192.png" alt="Home-screen shortcut icon" width="120">
 
-On phones and tablets the tabs sit in a bar pinned to the bottom of the screen: My coffees, Menu, Machine, Statistics
-and “More” (Maintenance, Settings, All functions). The top bar has a single row.
-The profile picker fits on one screen, and in “My coffees” the coffees are smaller cards, two per row.
-The coffee options (“⋯”) slide up from the bottom of the screen.
+The panel has one layout, built for a phone, at every screen width. The tabs sit in a bar pinned to the bottom:
+My coffees, Machine, Statistics and “More” (Maintenance, Settings, All functions). The machine menu is a switch
+at the top of the “My coffees” tab. The profile picker fits on one screen, and the coffees are cards, two per row.
+The coffee options (“⋯”), the brew confirmation and pairing slide up from the bottom, and the editor and the wizards fill the screen.
+On a computer the same layout stands in one phone-width column.
 
-The layout adapts to a phone screen, so you can brew from the sofa.
+That way you can brew from the sofa.
 Open the address from [Running](#running) in the phone's browser on the same WiFi network.
 You can add the panel to the home screen: in Safari or Chrome on iPhone “Share” → “Add to Home Screen”,
-in Chrome on Android “Add to Home screen”. The shortcut has a cup icon, and on opening the panel shows
-a short steaming-cup animation. If the shortcut was added earlier, remove it and add it again,
+in Chrome on Android “Add to Home screen”. The shortcut has a cup icon on an amber background, in the panel's style (`web/icons/apple-touch-icon.png`, 180 × 180 px),
+and on opening the panel shows a short steaming-cup animation. If the shortcut was added earlier, remove it and add it again,
 because the phone caches the old icon.
 
 ### Languages
@@ -386,7 +412,7 @@ On first start the system may ask about incoming connections. Allow them so the 
 If this computer has no pairing yet (no `JuraE8` entry in jura-connect's `credentials.json`),
 the server starts in **unpaired** mode and the panel shows a **“Pair machine”** button:
 
-1. Click “Pair machine” (banner, side bar or any view that needs the machine).
+1. Click “Pair machine” (the banner or any view that needs the machine).
 2. “Search the network” finds the machine with the same UDP broadcast the J.O.E. app uses. You can also type the IP address.
 3. Click “Pair” and press **OK** on the machine's display within 120 s.
 
@@ -407,6 +433,7 @@ tools/check_locales.py  dictionary completeness (keys, placeholders, plural form
 docs/screenshots/    README screenshots (simulator); en/ holds the English ones
 web/                 SPA without a framework or CDN (works offline)
   icons/             panel icon (icon.svg) and its PNG versions for iPhone, Android and browsers
+  fonts/             Inter and Space Grotesk fonts (OFL, licence texts alongside), served locally
   js/app.js          views, editor, brewing, statistics, setup wizard and maintenance guide, console
   js/drinks.js       parametric SVG drink illustrations (names of every V2 machine's drinks)
   js/i18n.js         names of alerts, states, settings and processes (from the dictionaries)
@@ -497,6 +524,18 @@ the whole path on the simulated module up to a real pairing with the machine sim
 on the network, cancelling while joining, a too short password, Bluetooth off, a missing `bleak` package and real
 Bluetooth on this Mac (Bluetooth did not answer, most likely for lack of the system permission: message and hint). The test password did not show up in the
 server log, the data files, `/api/jobs`, `/api/gateway`, `/api/setup/status` or the browser storage.
+
+The entries in this section about layout, screen widths and screenshots (including the language checks below)
+describe the previous layout, with a sidebar. The new, mobile-only layout and the pairing switch were checked in
+Chrome on the built-in simulator: every view at 390 px, and at 1280 px My coffees, the editor, the brew confirmation,
+the pairing dialog, the maintenance guide, the first step of the setup wizard and “All functions”.
+Checked: the editor (strength bars), the brew
+confirmation (button disabled until the box is ticked), brewing with progress, the maintenance guide, settings with the
+options panel and the save confirmation, “All functions” with filters and the console, the pairing dialog and the setup
+wizard from start to finish (including pairing). The pairing switch was checked through the API: switching off,
+pairing again through “Search the network”, brewing and reading afterwards, `409` during a brew and `404` outside
+the simulator (`--simulate-setup`).
+**Not checked**: adding the shortcut to the iPhone home screen (Chrome or Safari), and Safari on iOS in general.
 
 The languages were checked on the simulator in Chrome:
 

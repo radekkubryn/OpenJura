@@ -68,6 +68,7 @@ for _ext, _type in {
     ".webmanifest": "application/manifest+json",
     ".png": "image/png",
     ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
 }.items():
     mimetypes.add_type(_type, _ext)
 
@@ -361,7 +362,8 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "mode": gw.mode,
                 "paired": gw.paired,
-                "can_pair": gw.mode != "simulator",
+                "can_pair": gw.mode != "simulator" or not gw.paired,
+                "sim_toggle": gw.mode == "simulator",
                 # The setup wizard is a simulation-only feature for now (never on a real machine).
                 "setup_wizard": self.app.setup.enabled,
                 "label": gw.label,
@@ -415,11 +417,22 @@ class Handler(BaseHTTPRequestHandler):
         job = self.app.gateway.start_brew(product, args, meta)
         self._send(202, job.to_dict())
 
+    # -- API: simulator-only test switch ----------------------------------------
+    def simulator_paired(self, body: dict[str, Any]) -> None:
+        """Make the built-in simulator behave as paired / unpaired. 404 for any real machine."""
+        gw = self.app.gateway
+        gw.set_sim_paired(bool(body.get("paired")))
+        self.app.machine_status = {"alerts": [], "at": None}
+        self._send(200, {"paired": gw.paired})
+
     # -- API: pairing ----------------------------------------------------------
     def pair_discover(self, _body: dict[str, Any]) -> None:
         """UDP broadcast scan, the same one the J.O.E. app sends. No prompt on the machine."""
         if self.app.gateway.mode == "simulator":
             address = self.app.setup.simulated_machine() if self.app.setup.enabled else None
+            gw = self.app.gateway
+            if address is None and not gw.paired:
+                address = f"{gw.host}:{gw.port}"  # the built-in simulator itself, so "unpaired" can be paired again
             if address is None:
                 raise coded(ValidationError, "sim_no_pair")
             return self._send(200, {"machines": [{"address": address, "name": "JURA E8", "fw": ""}]})
@@ -551,6 +564,7 @@ ROUTES = [
     (r"/api/read/(info|brews|settings|counters|percent|status)", "GET", Handler.read),
     (r"/api/command", "POST", Handler.command),
     (r"/api/brew", "POST", Handler.brew),
+    (r"/api/simulator/paired", "POST", Handler.simulator_paired),
     (r"/api/pair/discover", "POST", Handler.pair_discover),
     (r"/api/pair", "POST", Handler.pair_start),
     (r"/api/setup/status", "GET", Handler.setup_status),

@@ -214,6 +214,8 @@ class Gateway:
         self._job_seq = itertools.count(1)
         self._on_job_done: list[Callable[[Job], None]] = []
         self._pair_client: JuraClient | None = None
+        # Built-in simulator only: lets the panel act as if no machine were paired (for testing).
+        self.sim_paired = True
         threading.Thread(target=self._idle_closer, daemon=True).start()
 
     # -- construction ----------------------------------------------------
@@ -252,7 +254,20 @@ class Gateway:
 
     @property
     def paired(self) -> bool:
+        if self.mode == "simulator":
+            return self.sim_paired
         return self.mode != "unpaired"
+
+    def set_sim_paired(self, value: bool) -> None:
+        """Pretend the built-in simulator is (not) paired. Refused for a real machine."""
+        if self.mode != "simulator":
+            raise KeyError("simulator")
+        job = self._active_job
+        if job is not None:
+            raise coded(BusyError, "busy_job", title=job.title)
+        if not value:
+            self._drop_client()
+        self.sim_paired = bool(value)
 
     def _require_paired(self) -> None:
         if not self.paired:
@@ -601,6 +616,7 @@ class Gateway:
                 job.say("pair_no_key")
                 return
             if trial:
+                self.sim_paired = True  # the simulator's "pair again" test ends paired
                 job.state = "done"
                 job.say("pair_trial_done")
                 return
