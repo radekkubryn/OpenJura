@@ -44,7 +44,9 @@ from jura_connect import (
 
 from .gateway import DEFAULT_PORT, BusyError, Gateway, Job, NotPairedError
 from . import messages
+from .backup import BackupManager
 from .history import HistoryStore
+from .meter import AlertLog, BeanStore, WearLog
 from .schedule import MAX_AHEAD_SECONDS, MIN_AHEAD_SECONDS, LATE_LIMIT_SECONDS, TICK_SECONDS, ScheduleStore
 from .messages import coded
 from .profiles import ProfileStore, ValidationError
@@ -99,6 +101,11 @@ class App:
         self.profiles = profiles
         self.history = history
         self.schedules = schedules
+        # Set by main(): what the panel learns over time, and the daily backups.
+        self.alerts: AlertLog | None = None
+        self.wear: WearLog | None = None
+        self.beans: BeanStore | None = None
+        self.backups: BackupManager | None = None
         self.port = port
         self.credentials = credentials
         self.host_names = _own_names()
@@ -174,6 +181,8 @@ class App:
     def _record_job(self, job: Job) -> None:
         if job.kind == "brew" and job.state == "done":
             self.profiles.record_brew(job.meta.get("profile_id"), job.meta.get("drink_id"))
+            # The connection is open now: read the counters for the bean estimate and the forecast.
+            threading.Thread(target=self.read_meters, name="meters", daemon=True).start()
         if job.kind == "brew" and job.state in ("done", "cancelled", "error") and self.history:
             self._record_history(job)
         if job.kind == "pair" and job.state == "done":
@@ -202,7 +211,36 @@ class App:
     # -- machine alerts --------------------------------------------------------
     STATUS_MAX_AGE = 120.0
 
+    # -- meters: bean estimate, maintenance forecast, message log -----------------
+    def read_meters(self, delay: float = 2.0) -> None:
+        """After a brew: product counters (beans) and maintenance percent (forecast). Errors are ignored."""
+        time.sleep(delay)
+        for name in ("brews", "percent"):
+            try:
+                value = self.gateway.run(name, timeout=5).get("value")
+            except Exception:  # noqa: BLE001 - busy, offline: the next read catches up
+                return
+            if isinstance(value, dict):
+                self.feed_meters(name, value)
+
+    def feed_meters(self, name: str, value: dict[str, Any]) -> None:
+        if name == "brews" and self.beans and isinstance(value.get("by_name"), dict):
+            self.beans.on_counters(value["by_name"])
+        percent = value.get("maintenance_percent") if name == "info" else value if name == "percent" else None
+        if self.wear and isinstance(percent, dict):
+            self.wear.record(percent)
+
+    def meters(self) -> dict[str, Any]:
+        return {
+            "forecast": self.wear.forecast() if self.wear else None,
+            "beans": self.beans.summary() if self.beans else None,
+        }
+
     def remember_status(self, status: dict[str, Any]) -> None:
+        if self.alerts:
+            events = self.alerts.update(list(status.get("active_alerts") or []))
+            if self.beans and any(e["alert"] == "no_beans" and e["on"] for e in events):
+                self.beans.machine_empty()
         self.machine_status = {
             "alerts": list(status.get("active_alerts") or []),
             "blocking": list(status.get("blocking_alerts") or []),
@@ -452,6 +490,7 @@ class Handler(BaseHTTPRequestHandler):
             status = value.get("status") if name == "info" else value if name == "status" else None
             if isinstance(status, dict):
                 self.app.remember_status(status)
+            self.app.feed_meters(name, value)
         self._send(200, result)
 
     def command(self, body: dict[str, Any]) -> None:
@@ -624,8 +663,11 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, self.app.profiles.update(pid, body))
 
     def profiles_delete(self, _body: dict[str, Any], pid: str) -> None:
-        self.app.profiles.delete(pid)
-        self._send(200, {"ok": True})
+        profile, index = self.app.profiles.delete(pid)
+        self._send(200, {"ok": True, "removed": profile, "index": index})
+
+    def profiles_restore(self, body: dict[str, Any]) -> None:
+        self._send(201, self.app.profiles.restore(body.get("profile"), body.get("index"), self.app.products))
 
     def drinks_create(self, body: dict[str, Any], pid: str) -> None:
         self._send(201, self.app.profiles.add_drink(pid, body, self.app.products))
@@ -634,8 +676,11 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, self.app.profiles.update_drink(pid, did, body, self.app.products))
 
     def drinks_delete(self, _body: dict[str, Any], pid: str, did: str) -> None:
-        self.app.profiles.delete_drink(pid, did)
-        self._send(200, {"ok": True})
+        drink, index = self.app.profiles.delete_drink(pid, did)
+        self._send(200, {"ok": True, "removed": drink, "index": index})
+
+    def drinks_restore(self, body: dict[str, Any], pid: str) -> None:
+        self._send(201, self.app.profiles.restore_drink(pid, body.get("drink"), body.get("index"), self.app.products))
 
     def drinks_order(self, body: dict[str, Any], pid: str) -> None:
         ids = body.get("ids")
@@ -656,6 +701,65 @@ class Handler(BaseHTTPRequestHandler):
 
     def profiles_import(self, body: dict[str, Any]) -> None:
         self._send(200, self.app.profiles.import_(body, self.app.products))
+
+    # -- API: meters (forecast, beans) and the machine message log ---------------
+    def meters(self, _body: dict[str, Any]) -> None:
+        self._send(200, self.app.meters())
+
+    def alerts_log(self, _body: dict[str, Any]) -> None:
+        self._send(200, self.app.alerts.list() if self.app.alerts else [])
+
+    def beans_refill(self, body: dict[str, Any]) -> None:
+        grams = body.get("grams")
+        if self.app.beans is None or not isinstance(grams, (int, float)) or isinstance(grams, bool) or not 10 <= grams <= 5000:
+            raise coded(ValidationError, "beans_grams")
+        self.app.beans.refill(grams)
+        self._send(200, self.app.meters())
+
+    def beans_factor(self, body: dict[str, Any]) -> None:
+        factor = body.get("factor")
+        if self.app.beans is None or not isinstance(factor, (int, float)) or isinstance(factor, bool):
+            raise coded(ValidationError, "beans_factor")
+        self.app.beans.set_factor(factor)
+        self._send(200, self.app.meters())
+
+    # -- API: daily backups ---------------------------------------------------------
+    def backups_list(self, _body: dict[str, Any]) -> None:
+        self._send(200, self.app.backups.list() if self.app.backups else [])
+
+    def backups_create(self, _body: dict[str, Any]) -> None:
+        if self.app.backups is None:
+            raise coded(ValidationError, "backup_off")
+        self._send(201, self.app.backups.create())
+
+    def backups_download(self, _body: dict[str, Any], name: str) -> None:
+        try:
+            raw = self.app.backups.read(name) if self.app.backups else None
+        except FileNotFoundError:
+            raw = None
+        if raw is None:
+            return self._coded(404, "backup_missing")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", f'attachment; filename="openjura-{name}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def backups_restore(self, body: dict[str, Any], name: str) -> None:
+        if not body.get("confirm"):
+            raise coded(DestructiveCommandError, "backup_confirm")
+        backups = self.app.backups
+        try:
+            data = backups.profiles(name) if backups else None
+        except (FileNotFoundError, KeyError, ValueError):
+            data = None
+        if data is None:
+            return self._coded(404, "backup_missing")
+        # Today's backup first, so the restore itself can be undone.
+        backups.create()
+        self._send(200, self.app.profiles.import_({"mode": "replace", "data": data}, self.app.products))
 
     # -- API: history ----------------------------------------------------------
     def history_list(self, _body: dict[str, Any]) -> None:
@@ -686,6 +790,16 @@ ROUTES = [
     (r"/api/profiles/import", "POST", Handler.profiles_import),
     (rf"/api/profiles/{_ID}/order", "PUT", Handler.drinks_order),
     (r"/api/history", "GET", Handler.history_list),
+    (r"/api/meters", "GET", Handler.meters),
+    (r"/api/alerts", "GET", Handler.alerts_log),
+    (r"/api/beans/refill", "POST", Handler.beans_refill),
+    (r"/api/beans/factor", "POST", Handler.beans_factor),
+    (r"/api/backups", "GET", Handler.backups_list),
+    (r"/api/backups", "POST", Handler.backups_create),
+    (r"/api/backups/(\d{4}-\d{2}-\d{2}\.zip)", "GET", Handler.backups_download),
+    (r"/api/backups/(\d{4}-\d{2}-\d{2}\.zip)/restore", "POST", Handler.backups_restore),
+    (r"/api/profiles/restore", "POST", Handler.profiles_restore),
+    (rf"/api/profiles/{_ID}/drinks/restore", "POST", Handler.drinks_restore),
     (rf"/api/profiles/{_ID}", "PUT", Handler.profiles_update),
     (rf"/api/profiles/{_ID}", "DELETE", Handler.profiles_delete),
     (rf"/api/profiles/{_ID}/drinks", "POST", Handler.drinks_create),
@@ -869,6 +983,7 @@ def main(argv: list[str] | None = None) -> int:
         data_file = Path(args.data) / "profiles.simulator.json"
         history_file = Path(args.data) / "history.simulator.jsonl"
         schedule_file = Path(args.data) / "schedule.simulator.json"
+        suffix = ".simulator"
         credentials = None
     elif args.simulate_setup:
         # The fake module pairs with a simulator on this computer: never touch the real
@@ -881,12 +996,14 @@ def main(argv: list[str] | None = None) -> int:
         data_file = Path(args.data) / "profiles.simulate.json"
         history_file = Path(args.data) / "history.simulate.jsonl"
         schedule_file = Path(args.data) / "schedule.simulate.json"
+        suffix = ".simulate"
     else:
         credentials = CredentialStore(args.store) if args.store else CredentialStore()
         gateway = Gateway.from_store(args.machine, credentials, args.machine_type)
         data_file = Path(args.data) / "profiles.json"
         history_file = Path(args.data) / "history.jsonl"
         schedule_file = Path(args.data) / "schedule.json"
+        suffix = ""
 
     app = App(
         gateway, ProfileStore(data_file), args.port, credentials, HistoryStore(history_file), ScheduleStore(schedule_file)
@@ -894,6 +1011,22 @@ def main(argv: list[str] | None = None) -> int:
     # The wizard's simulated WiFi module: in the built-in simulator, or on request (--simulate-setup).
     simulate = args.simulate_setup or ("ok" if args.simulator else None)
     app.setup = Setup(make_transport(simulate), gateway)
+    data_dir = Path(args.data)
+    app.alerts = AlertLog(data_dir / f"alerts{suffix}.jsonl")
+    app.wear = WearLog(data_dir / f"wear{suffix}.jsonl")
+    app.beans = BeanStore(data_dir / f"beans{suffix}.json")
+    app.backups = BackupManager(
+        data_dir / f"backups{suffix.replace('.', '-')}",
+        {
+            "profiles.json": data_file,
+            "history.jsonl": history_file,
+            "schedule.json": schedule_file,
+            "beans.json": app.beans.path,
+            "alerts.jsonl": app.alerts.path,
+            "wear.jsonl": app.wear.path,
+        },
+    )
+    app.backups.start(lambda exc: sys.stderr.write(f"backup: {exc}\n"))
     app.probe_device()
     app.start_scheduler()
     Handler.app = app

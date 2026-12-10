@@ -97,12 +97,51 @@ class ProfileStore:
             except KeyError:
                 return None
 
-    def delete(self, profile_id: str) -> None:
+    def delete(self, profile_id: str) -> tuple[dict[str, Any], int]:
+        """Remove a profile; returns it and its position, for "Undo"."""
         with self._lock:
             data = self._read()
-            self._find(data, profile_id)
-            data["profiles"] = [p for p in data["profiles"] if p["id"] != profile_id]
+            profile = self._find(data, profile_id)
+            index = data["profiles"].index(profile)
+            data["profiles"].pop(index)
             self._write(data)
+            return profile, index
+
+    def restore(self, raw: Any, index: Any, products: dict[str, Any]) -> dict[str, Any]:
+        """Put back a profile removed a moment ago (Undo): same id, drinks and counters."""
+        if not isinstance(raw, dict):
+            raise coded(ValidationError, "import_bad_profile")
+        drinks = raw.get("drinks") or []
+        if not isinstance(drinks, list) or len(drinks) > MAX_IMPORT_DRINKS:
+            raise coded(ValidationError, "import_bad_drinks", name=repr(raw.get("name")))
+        with self._lock:
+            data = self._read()
+            pid = str(raw.get("id") or "")
+            if not _ID_RE.fullmatch(pid) or any(p["id"] == pid for p in data["profiles"]):
+                raise coded(ValidationError, "restore_conflict")
+            profile = {
+                "id": pid,
+                "name": _clean_str(raw.get("name"), "name", limit=32),
+                "emoji": _clean_str(raw.get("emoji") or "☕", "emoji", limit=4),
+                "color": _clean_str(raw.get("color") or _COLORS[0], "color", limit=16),
+                "created_at": _number(raw.get("created_at")) or time.time(),
+                "brews": _count(raw.get("brews")),
+                "drinks": [self._restored_drink(d, products) for d in drinks],
+            }
+            at = index if isinstance(index, int) and 0 <= index <= len(data["profiles"]) else len(data["profiles"])
+            data["profiles"].insert(at, profile)
+            self._write(data)
+            return profile
+
+    def _restored_drink(self, d: Any, products: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(d, dict) or not _ID_RE.fullmatch(str(d.get("id") or "")):
+            raise coded(ValidationError, "import_bad_drink")
+        return {
+            "id": str(d["id"]),
+            **self._drink_fields(d, products),
+            "brews": _count(d.get("brews")),
+            "last_brewed": _number(d.get("last_brewed")),
+        }
 
     # -- drinks --------------------------------------------------------------
     @staticmethod
@@ -154,15 +193,30 @@ class ProfileStore:
                     return drink
             raise KeyError(drink_id)
 
-    def delete_drink(self, profile_id: str, drink_id: str) -> None:
+    def delete_drink(self, profile_id: str, drink_id: str) -> tuple[dict[str, Any], int]:
+        """Remove a drink; returns it and its position, for "Undo"."""
         with self._lock:
             data = self._read()
             profile = self._find(data, profile_id)
-            before = len(profile["drinks"])
-            profile["drinks"] = [d for d in profile["drinks"] if d["id"] != drink_id]
-            if len(profile["drinks"]) == before:
-                raise KeyError(drink_id)
+            for index, drink in enumerate(profile["drinks"]):
+                if drink["id"] == drink_id:
+                    profile["drinks"].pop(index)
+                    self._write(data)
+                    return drink, index
+            raise KeyError(drink_id)
+
+    def restore_drink(self, profile_id: str, raw: Any, index: Any, products: dict[str, Any]) -> dict[str, Any]:
+        """Put back a drink removed a moment ago (Undo), at its old place with its counters."""
+        drink = self._restored_drink(raw, products)
+        with self._lock:
+            data = self._read()
+            profile = self._find(data, profile_id)
+            if any(d["id"] == drink["id"] for d in profile["drinks"]):
+                raise coded(ValidationError, "restore_conflict")
+            at = index if isinstance(index, int) and 0 <= index <= len(profile["drinks"]) else len(profile["drinks"])
+            profile["drinks"].insert(at, drink)
             self._write(data)
+            return drink
 
     def reorder_drinks(self, profile_id: str, ids: list[Any]) -> dict[str, Any]:
         """Put the drinks in the given order; ids not listed keep their place at the end."""

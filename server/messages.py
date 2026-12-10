@@ -87,6 +87,13 @@ MESSAGES: dict[str, str] = {
     "brew_cancel_unconfirmed": "Wysłano @TG:FF, ale ekspres nie potwierdził. Sprawdź, czy napój się zatrzymał.",
     "brew_done": "Gotowe — smacznego!",
     "brew_no_enjoy": "Brak potwierdzenia ENJOY w czasie 4 min — sprawdź ekspres.",
+    # undo, beans, backups
+    "restore_conflict": "Tego nie da się już przywrócić (identyfikator jest zajęty).",
+    "beans_grams": "Podaj wagę ziaren od 10 do 5000 g.",
+    "beans_factor": "Nieprawidłowa korekta zużycia ziaren.",
+    "backup_off": "Kopie zapasowe są wyłączone na tym serwerze.",
+    "backup_missing": "Nie ma takiej kopii zapasowej.",
+    "backup_confirm": "Przywrócenie kopii wymaga potwierdzenia (confirm: true)",
     # coffees scheduled for later
     "schedule_confirm": "Zaplanowanie kawy wymaga potwierdzenia (confirm: true)",
     "schedule_window": "Wybierz termin od 1 minuty do 30 dni od teraz.",

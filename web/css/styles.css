@@ -1095,3 +1095,61 @@ body.has-dock #toasts { bottom: calc(9.6rem + env(safe-area-inset-bottom)); }
 .schedule .warn-box { display: flex; gap: 10px; align-items: flex-start; }
 .schedule .warn-box svg { width: 20px; height: 20px; flex: none; }
 .schedule-hint.bad { color: var(--bad); }
+
+/* Round 3, stage 1 + estimates */
+/* "Cofnij" in a toast: only the button takes taps, the toast stays see-through for touch */
+.toast .toast-act { pointer-events: auto; margin-left: auto; flex: none; padding: .45rem .8rem; border-radius: 10px; border: 1px solid var(--accent); background: transparent; color: var(--accent); font: inherit; font-weight: 650; font-size: .85rem; cursor: pointer; }
+.toast .toast-act:active { background: rgba(232,168,92,.15); }
+.toast.has-act p { min-width: 0; }
+
+/* Maintenance forecast under the rings */
+.forecast { margin-top: .8rem; }
+.fc-list { list-style: none; margin: 0 0 .4rem; padding: 0; display: grid; gap: .35rem; }
+.fc-list li { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+.fc-list .icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.fc-list li.soon { color: var(--accent); }
+.fc-list li.soon .icon { color: var(--accent); }
+
+/* Beans left */
+.beans-body { display: grid; gap: .6rem; }
+.beans-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
+.beans-main strong { font-size: 1.1rem; }
+.beans-bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.07); overflow: hidden; }
+.beans-bar i { display: block; height: 100%; width: var(--w); background: var(--accent); border-radius: inherit; transition: width .4s var(--ease); }
+.beans-bar.low i { background: var(--bad); }
+.beans-body .row { gap: .5rem; }
+.beans-body p { margin: 0; }
+.beans-form { display: grid; gap: .8rem; }
+
+/* Chips on Moje kawy */
+.meter-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .8rem; }
+.meter-chip { display: inline-flex; align-items: center; gap: .4rem; max-width: 100%; padding: .4rem .75rem; border-radius: 99px; border: 1px solid rgba(232,168,92,.45); background: rgba(232,168,92,.08); color: var(--accent); font-size: .85rem; font-weight: 600; text-decoration: none; }
+.meter-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter-chip .icon { width: 16px; height: 16px; flex: none; }
+
+/* Machine message log */
+.alog { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
+.alog li { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.alog li:last-child { border-bottom: 0; }
+.alog li .grow { min-width: 0; }
+.alog li > .muted:last-child { flex: none; }
+.alog .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--info); }
+.alog li.warn .dot { background: var(--warn); }
+.alog li.bad .dot { background: var(--bad); }
+.alog li.off .dot { background: var(--ok); }
+
+/* Statistics: machine upkeep this week */
+.panel.chores { margin-bottom: 1rem; }
+.panel.chores .week-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* Settings: automatic backups */
+.auto-backups { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.abk-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.abk-head h4 { margin: 0; font-size: .95rem; text-transform: none; letter-spacing: -0.01em; color: var(--text, inherit); }
+.abk-head .btn { white-space: nowrap; flex: none; }
+.auto-backups > p { margin: .3rem 0 .6rem; }
+.abk-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.abk-list li { display: flex; align-items: center; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.abk-list li:last-child { border-bottom: 0; }
+.abk-list .grow { display: grid; min-width: 0; }
+.abk-list .icon-btn { flex: none; }

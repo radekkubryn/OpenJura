@@ -103,13 +103,30 @@ async function api(path, { method = "GET", body } = {}) {
   return data;
 }
 
-function toast(msg, kind = "info") {
+function toast(msg, kind = "info", { action, onAction, ms = 4200 } = {}) {
   const el = document.createElement("div");
-  el.className = `toast ${kind}`;
-  el.innerHTML = `${icon(kind === "error" ? "warn" : kind === "ok" ? "check" : "cup")}<p>${esc(msg)}</p>`;
+  el.className = `toast ${kind}${action ? " has-act" : ""}`;
+  el.innerHTML = `${icon(kind === "error" ? "warn" : kind === "ok" ? "check" : "cup")}<p>${esc(msg)}</p>${action ? `<button type="button" class="toast-act">${esc(action)}</button>` : ""}`;
   $("#toasts").append(el);
-  setTimeout(() => el.classList.add("out"), 4200);
-  setTimeout(() => el.remove(), 4800);
+  const gone = () => { el.classList.add("out"); setTimeout(() => el.remove(), 600); };
+  const timer = setTimeout(gone, ms);
+  if (action) $(".toast-act", el).onclick = () => { clearTimeout(timer); gone(); onAction?.(); };
+}
+
+/** "Usunięto … · Cofnij" for 6 s; `restore` puts the item back through the server. */
+function undoToast(msg, restore) {
+  toast(msg, "ok", {
+    action: tr("undo.btn"),
+    ms: 6000,
+    onAction: async () => {
+      try {
+        await restore();
+        await loadProfiles();
+        render();
+        toast(tr("undo.done"), "ok");
+      } catch (e) { toast(e.message, "error"); }
+    },
+  });
 }
 
 function modal(html, { wide = false, sheet = false, onClose } = {}) {
@@ -188,6 +205,8 @@ const S = {
   history: null,
   // Coffees the server brews later (from /api/gateway), soonest first.
   schedules: [],
+  // Server estimates (/api/meters): maintenance forecast and beans left; null until loaded.
+  meters: null,
 };
 
 const profile = () => S.profiles.find((p) => p.id === S.profileId) ?? null;
@@ -1473,12 +1492,25 @@ function openProfileDialog(existing = null) {
     color = b.dataset.c; av.style.setProperty("--c", color);
     $$("[data-c]", m).forEach((x) => x.classList.toggle("on", x === b));
   }));
-  $('[data-act="del"]', m)?.addEventListener("click", async () => {
-    if (!confirm(tr("profile.delete_confirm", { name: existing.name }))) return;
-    await api(`profiles/${existing.id}`, { method: "DELETE" });
-    if (S.profileId === existing.id) selectProfile(null);
-    m.close(); await loadProfiles(); render();
-  });
+  $('[data-act="del"]', m)?.addEventListener("click", () => actionSheet({
+    title: tr("profile.delete_confirm", { name: existing.name }),
+    sub: esc(tr("undo.hint")),
+    items: [{
+      icon: icon("trash"), label: tr("undo.delete_profile"), danger: true,
+      run: async () => {
+        try {
+          const res = await api(`profiles/${existing.id}`, { method: "DELETE" });
+          const wasCurrent = S.profileId === existing.id;
+          if (wasCurrent) selectProfile(null);
+          m.close(); await loadProfiles(); render();
+          undoToast(tr("undo.profile_deleted", { name: existing.name }), async () => {
+            await api("profiles/restore", { method: "POST", body: { profile: res.removed, index: res.index } });
+            if (wasCurrent) selectProfile(res.removed.id);
+          });
+        } catch (e) { toast(e.message, "error"); }
+      },
+    }],
+  }));
   form.onsubmit = async (e) => {
     e.preventDefault();
     try {
@@ -1556,7 +1588,7 @@ function viewProfile(el) {
   const last = p.drinks.filter((d) => d.last_brewed).sort((a, b) => b.last_brewed - a.last_brewed)[0];
   const usual = usualDrink(p);
   const quick = usual ? usual.drink : last;
-  el.innerHTML = `<div class="timer-slot"></div>${kawySwitch("profile")}<section class="profile-head" style="--c:${esc(p.color)}">
+  el.innerHTML = `<div class="timer-slot"></div><div class="meter-slot"></div>${kawySwitch("profile")}<section class="profile-head" style="--c:${esc(p.color)}">
       <div class="avatar big"><span>${esc(p.emoji)}</span></div>
       <div class="ph-text"><h1>${esc(tr("profile.hello", { name: p.name }))}</h1>
       <p class="muted">${esc(p.drinks.length ? tr("profile.summary", { coffees: coffees(p.drinks.length), n: p.brews ?? 0 }) : tr("profile.empty"))}</p></div>
@@ -1599,6 +1631,8 @@ function viewProfile(el) {
   });
   enableDrinkDrag(el, p);
   renderSchedules();
+  renderMeterChips();
+  loadMeters().then(renderMeterChips);
 }
 
 // ---------------------------------------------------------------------------
@@ -1794,11 +1828,13 @@ function moveDrink(p, from, to) {
   saveOrder(p, ids);
 }
 
+/** Straight from the ⋯ menu's red item; the toast offers "Cofnij" for 6 s. */
 async function deleteDrink(p, d) {
-  if (!confirm(tr("dm.delete_confirm", { title: d.title }))) return;
   try {
-    await api(`profiles/${p.id}/drinks/${d.id}`, { method: "DELETE" });
+    const res = await api(`profiles/${p.id}/drinks/${d.id}`, { method: "DELETE" });
     await loadProfiles(); render();
+    undoToast(tr("undo.drink_deleted", { title: d.title }), () =>
+      api(`profiles/${p.id}/drinks/restore`, { method: "POST", body: { drink: res.removed, index: res.index } }));
   } catch (e) { toast(e.message, "error"); }
 }
 
@@ -1866,6 +1902,10 @@ function viewStats(el) {
       const csv = $('[data-act="csv"]', el);
       csv.disabled = !entries.length;
       csv.onclick = () => exportHistoryCsv(entries);
+      api("alerts").then((log) => {
+        const html = machineWeekPanel(log, Date.now() / 1000);
+        if (html && location.hash.startsWith("#/stats")) ($(".week", el) || $(".kpis", el))?.insertAdjacentHTML("afterend", html);
+      }).catch(() => {});
     })
     .catch((e) => { $(".stats", el).innerHTML = `<div class="alert bad"><span class="dot"></span>${esc(e.message)}</div>`; });
 }
@@ -1950,6 +1990,16 @@ function drawStats(box, entries, range) {
           <span title="${esc(STATE_ICON[e.state] ? tr(`stats.state.${e.state}`) : e.state)}">${STATE_ICON[e.state] ?? "•"}</span></li>`;
       }).join("")}</ul></article>
     </div>`;
+}
+
+/** Water refills, grounds and tray emptied in the last 7 days, from the machine message log. */
+const CHORES = ["fill_water", "empty_grounds", "empty_tray", "no_beans"];
+function machineWeekPanel(log, now) {
+  // A message going away after it was shown = the job was done.
+  const n = Object.fromEntries(CHORES.map((a) => [a, log.filter((e) => e.alert === a && !e.on && e.ts >= now - 7 * 86400).length]));
+  if (!CHORES.some((a) => n[a])) return "";
+  return `<article class="panel chores"><div class="week-head"><h3>${esc(tr("chores.title"))}</h3><span class="muted small">${esc(tr("chores.sub"))}</span></div>
+    <div class="week-grid">${CHORES.map((a) => `<div><span class="muted small">${esc(tr(`chores.${a}`))}</span><strong>${n[a]}×</strong></div>`).join("")}</div></article>`;
 }
 
 /** Most frequent value of `key(e)` among `list`: [label source entry, count] or null. */
@@ -2047,7 +2097,8 @@ async function viewMachine(el) {
       <div class="row end grow"><button class="btn ghost" data-act="refresh" aria-label="${esc(tr("machine.refresh"))}">${icon("refresh")}<span class="btn-label">${esc(tr("machine.refresh"))}</span></button></div></section>
     <div class="dash">
       <article class="panel span3">${h3("machine.alerts")}<div class="alerts"><div class="skeleton"></div></div></article>
-      <article class="panel span2">${h3("machine.wear")}<div class="gauges"><div class="skeleton"></div></div></article>
+      <article class="panel span2">${h3("machine.wear")}<div class="gauges"><div class="skeleton"></div></div><div class="forecast"></div></article>
+      <article class="panel span3 beans-panel">${h3("beans.title")}<div class="beans-body"><div class="skeleton"></div></div></article>
       <article class="panel">${h3("machine.quick")}<div class="quick">
         <p class="muted small quick-label">${esc(tr("machine.panel"))}</p>
         <div class="quick-pair" role="group" aria-label="${esc(tr("machine.panel"))}">
@@ -2060,6 +2111,7 @@ async function viewMachine(el) {
       </div></article>
       <article class="panel span2">${h3("machine.drink_stats")}<div class="bars"><div class="skeleton"></div></div></article>
       <article class="panel">${h3("machine.counters")}<div class="counters"><div class="skeleton"></div></div></article>
+      <article class="panel span3">${h3("alog.title")}<ul class="alog"><li class="skeleton"></li></ul></article>
       <article class="panel span3">${h3("machine.device")}<dl class="kv">
         ${[["dev.name", name], ["dev.fw", d.fw], ["dev.hw", d.hw], ["dev.article", d.article], ["dev.number", d.machine_number], ["dev.production", d.production], ["dev.profile", S.meta.machine_type], ["dev.mode", tr(S.meta.mode === "simulator" ? "dev.mode_sim" : "dev.mode_real")]]
           .filter(([, v]) => v != null && v !== "").map(([k, v]) => `<dt>${esc(tr(k))}</dt><dd>${esc(v)}</dd>`).join("")}
@@ -2067,6 +2119,7 @@ async function viewMachine(el) {
     </div>`;
   $('[data-act="refresh"]', el).onclick = () => viewMachine(el);
   $$("[data-cmd]", el).forEach((b) => (b.onclick = () => runCommand(b.dataset.cmd, [])));
+  api("alerts").then((log) => drawAlertLog($(".alog", el), log)).catch((e) => { $(".alog", el).innerHTML = `<li class="muted small">${esc(e.message)}</li>`; });
 
   try {
     const info = (await api("read/info")).value;
@@ -2097,6 +2150,133 @@ async function viewMachine(el) {
   } catch (e) {
     $(".bars", el).innerHTML = `<p class="muted">${esc(e.message)}</p>`;
   }
+  // The reads above fed the server's estimates: fetch them now.
+  await loadMeters(true);
+  drawMeters(el);
+}
+
+// ---------------------------------------------------------------------------
+// estimates: maintenance forecast and beans left (the server learns them from reads)
+// ---------------------------------------------------------------------------
+const MAINT = ["cleaning", "filter_change", "descale"];
+const BEANS_LOW_G = 60;
+
+async function loadMeters(force = false) {
+  if (!S.meta?.paired) return null;
+  if (!force && S.meters && Date.now() - S.meters.at < 120000) return S.meters;
+  try {
+    S.meters = { ...(await api("meters")), at: Date.now() };
+  } catch { /* keep what we had */ }
+  return S.meters;
+}
+
+/** The forecast line for one maintenance kind, or null when nothing useful can be said. */
+function forecastText(k, f) {
+  if (!f) return null;
+  if (f.percent != null && f.percent >= 100) return tr("meter.due_now", { what: tr(`gauge.${k}`) });
+  if (f.days == null) return null;
+  return tr("meter.due_in", { what: tr(`gauge.${k}`), when: tr("meter.days", { n: Math.max(1, Math.round(f.days)) }) });
+}
+
+function beansText(b) {
+  if (!b || b.grams == null) return null;
+  if (b.grams <= 0) return tr("beans.empty");
+  if (b.days_left != null) return tr("beans.days_left", { when: tr("beans.days", { n: Math.max(1, Math.round(b.days_left)) }) });
+  return tr("beans.grams_left", { g: Math.round(b.grams) });
+}
+
+const beansLow = (b) => b && b.grams != null && (b.grams <= BEANS_LOW_G || (b.days_left != null && b.days_left < 3));
+
+function drawMeters(el) {
+  const m = S.meters;
+  const fc = $(".forecast", el);
+  if (fc) {
+    const lines = MAINT.map((k) => [k, forecastText(k, m?.forecast?.[k])]).filter(([, t]) => t);
+    fc.innerHTML = lines.length
+      ? `<ul class="fc-list">${lines.map(([k, t]) => `<li class="${(m.forecast[k].days ?? 0) < 3 ? "soon" : ""}">${icon("clock")}<span>${esc(t)}</span></li>`).join("")}</ul>
+         <p class="muted small">${esc(tr("meter.estimate"))}</p>`
+      : `<p class="muted small">${esc(tr("meter.learning"))}</p>`;
+  }
+  const box = $(".beans-body", el);
+  if (!box) return;
+  const b = m?.beans;
+  const pct = b?.grams != null && b.filled_grams ? Math.max(0, Math.min(100, (b.grams / b.filled_grams) * 100)) : null;
+  box.innerHTML = `${b?.grams != null ? `<div class="beans-main"><strong>${esc(beansText(b))}</strong>
+      <span class="muted small">${esc(tr("beans.of", { g: Math.round(Math.max(0, b.grams)), total: Math.round(b.filled_grams ?? 0) }))}</span></div>
+      ${pct != null ? `<div class="beans-bar${beansLow(b) ? " low" : ""}"><i style="--w:${pct}%"></i></div>` : ""}
+      <p class="muted small">${esc(tr("beans.estimate", { pct: Math.round((b.factor ?? 1) * 100) }))}${b.per_day ? ` · ${esc(tr("beans.per_day", { g: Math.round(b.per_day) }))}` : ""}</p>`
+    : `<p class="muted small">${esc(tr("beans.start"))}</p>`}
+    <div class="row wrap"><button type="button" class="btn primary" data-act="refill">${icon("plus")}${esc(tr("beans.refill"))}</button>
+      ${b?.grams != null ? `<button type="button" class="btn ghost" data-act="factor">${icon("edit")}${esc(tr("beans.correct"))}</button>` : ""}</div>`;
+  $('[data-act="refill"]', box).onclick = () => refillSheet(() => drawMeters(el));
+  $('[data-act="factor"]', box)?.addEventListener("click", () => factorSheet(() => drawMeters(el)));
+}
+
+async function saveBeans(path, body, done) {
+  try {
+    S.meters = { ...(await api(path, { method: "POST", body })), at: Date.now() };
+    toast(tr("beans.saved"), "ok");
+    done?.();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+function refillSheet(done) {
+  actionSheet({
+    title: tr("beans.refill_title"),
+    sub: esc(tr("beans.refill_sub")),
+    items: [
+      ...[250, 500, 1000].map((g) => ({ icon: icon("plus"), label: tr("beans.pack", { g }), run: () => saveBeans("beans/refill", { grams: g }, done) })),
+      {
+        icon: icon("edit"), label: tr("beans.custom"),
+        run: () => {
+          const m = modal(`<form class="action-sheet beans-form"><h2>${esc(tr("beans.custom"))}</h2>
+            <label class="field"><span>${esc(tr("beans.custom_label"))}</span><input name="g" type="number" inputmode="numeric" min="10" max="5000" step="1" required value="${S.meters?.beans?.filled_grams ?? 500}"></label>
+            <button class="btn primary order-go">${esc(tr("common.save"))}</button></form>`, { sheet: true });
+          $("form", m).onsubmit = (e) => { e.preventDefault(); m.close(); saveBeans("beans/refill", { grams: Number(e.target.g.value) }, done); };
+          setTimeout(() => $("input", m).select(), 50);
+        },
+      },
+    ],
+  });
+}
+
+const FACTORS = [0.8, 0.9, 1, 1.15, 1.3];
+function factorSheet(done) {
+  const cur = S.meters?.beans?.factor ?? 1;
+  actionSheet({
+    title: tr("beans.correct_title"),
+    sub: esc(tr("beans.correct_sub")),
+    items: FACTORS.map((f) => ({
+      icon: Math.abs(f - cur) < 0.01 ? icon("check") : "",
+      label: f === 1 ? tr("beans.factor_std") : tr(f < 1 ? "beans.factor_less" : "beans.factor_more", { pct: Math.round(Math.abs(f - 1) * 100) }),
+      run: () => saveBeans("beans/factor", { factor: f }, done),
+    })),
+  });
+}
+
+/** Chips on Moje kawy: maintenance due within 3 days, beans running out. Tap: Ekspres. */
+function renderMeterChips() {
+  const slot = $(".meter-slot");
+  if (!slot) return;
+  const m = S.meters;
+  const chips = [];
+  MAINT.forEach((k) => {
+    const f = m?.forecast?.[k];
+    if (f && f.percent < 100 && f.days != null && f.days < 3) chips.push(forecastText(k, f));
+  });
+  if (beansLow(m?.beans)) chips.push(beansText(m.beans));
+  slot.innerHTML = chips.length ? `<div class="meter-chips">${chips.map((c) => `<a class="meter-chip" href="#/machine">${icon("clock")}<span>${esc(c)}</span></a>`).join("")}</div>` : "";
+}
+
+/** "Ostatnie komunikaty": newest first, what came and went. */
+function drawAlertLog(box, log) {
+  if (!box) return;
+  const rows = log.slice(-12).reverse();
+  box.innerHTML = rows.length
+    ? rows.map((e) => `<li class="${e.on ? ALERT_LEVEL(e.alert) : "off"}"><span class="dot"></span>
+        <span class="grow">${esc(t.alert(e.alert))}<span class="muted small"> · ${esc(tr(e.on ? "alog.on" : "alog.off"))}</span></span>
+        <span class="muted small">${esc(whenLabel(e.ts))}</span></li>`).join("")
+    : `<li class="muted small">${esc(tr("alog.empty"))}</li>`;
 }
 
 // "Uruchom czyszczenie" / "Start cleaning", but German nouns keep their capital: "Reinigung starten".
@@ -2253,10 +2433,52 @@ function backupPanel() {
   return `<article class="panel backup"><h3>${esc(tr("backup.title"))}</h3>
     <p class="muted small">${esc(tr("backup.text"))}</p>
     <div class="row wrap"><a class="btn ghost" href="/api/profiles/export" download>${icon("download")}${esc(tr("backup.download"))}</a>
-      <label class="btn ghost file-btn">${icon("upload")}${esc(tr("backup.upload"))}<input type="file" accept="application/json,.json" hidden></label></div></article>`;
+      <label class="btn ghost file-btn">${icon("upload")}${esc(tr("backup.upload"))}<input type="file" accept="application/json,.json" hidden></label></div>
+    <div class="auto-backups"><div class="abk-head"><h4>${esc(tr("abk.title"))}</h4>
+      <button type="button" class="btn ghost tiny" data-act="abk-now">${icon("plus")}${esc(tr("abk.now"))}</button></div>
+      <p class="muted small">${esc(tr("abk.text"))}</p><ul class="abk-list"><li class="skeleton"></li></ul></div></article>`;
+}
+
+function drawAutoBackups(el) {
+  const list = $(".abk-list", el);
+  if (!list) return;
+  const tag = LOCALES[getLang()].tag;
+  api("backups").then((items) => {
+    list.innerHTML = items.length ? items.map((b) => `<li data-name="${esc(b.name)}">
+        <span class="grow"><strong>${esc(new Date(b.created * 1000).toLocaleDateString(tag, { weekday: "short", day: "numeric", month: "short" }))}</strong>
+          <span class="muted small">${esc(new Date(b.created * 1000).toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit" }))} · ${Math.max(1, Math.round(b.size / 1024))} KB</span></span>
+        <a class="icon-btn" href="/api/backups/${encodeURIComponent(b.name)}" download aria-label="${esc(tr("abk.download"))}" title="${esc(tr("abk.download"))}">${icon("download")}</a>
+        <button type="button" class="btn ghost tiny" data-act="abk-restore">${esc(tr("abk.restore"))}</button></li>`).join("")
+      : `<li class="muted small">${esc(tr("abk.none"))}</li>`;
+    $$('[data-act="abk-restore"]', list).forEach((btn) => (btn.onclick = async () => {
+      const li = btn.closest("li");
+      const name = li.dataset.name;
+      const when = $("strong", li).textContent;
+      const ok = await confirmAction({
+        title: tr("abk.restore_title", { when }),
+        danger: tr("abk.restore_danger"),
+        icon: icon("refresh"), cta: tr("abk.restore"),
+      });
+      if (!ok) return;
+      try {
+        const res = await api(`backups/${encodeURIComponent(name)}/restore`, { method: "POST", body: { confirm: true } });
+        toast(tr("backup.loaded", { profiles: res.profiles, drinks: res.drinks }), "ok");
+        await loadProfiles();
+        render();
+      } catch (e) { toast(e.message, "error"); }
+    }));
+  }).catch((e) => { list.innerHTML = `<li class="muted small">${esc(e.message)}</li>`; });
+  $('[data-act="abk-now"]', el).onclick = async () => {
+    try {
+      await api("backups", { method: "POST" });
+      toast(tr("abk.made"), "ok");
+      drawAutoBackups(el);
+    } catch (e) { toast(e.message, "error"); }
+  };
 }
 
 function bindBackup(el) {
+  drawAutoBackups(el);
   const input = $(".backup input[type=file]", el);
   input.onchange = async () => {
     const file = input.files[0];

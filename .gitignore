@@ -4,4 +4,8 @@ __pycache__/
 data/*.tmp
 data/history*.jsonl
 data/schedule*.json
+data/alerts*.jsonl
+data/wear*.jsonl
+data/beans*.json
+data/backups*/
 data/*.simulate.json

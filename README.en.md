@@ -13,6 +13,10 @@ Polska wersja: [README.md](README.md).
 - **Quick brew**: “Again” repeats the last coffee with one tap, and a link opens one specific coffee (iPhone shortcut, NFC sticker).
 - **Usual at this time**: when someone drank the same coffee at least 3 times in the last 30 days within ±90 minutes of the current time, My coffees offers it instead of the last one.
 - **Coffee ready**: a short chime, vibration (Android only) and “☕ Ready” in the tab title when a brew finishes. Switched on per device in Settings.
+- **Maintenance forecast** (estimate): “Cleaning in about 2 days”, “Descaling in about 26 days” under the wear gauges, from how fast wear rose over the last 14 days. It appears after at least 2 days of readings. With less than 3 days left a chip shows on My coffees. Data in `data/wear.jsonl`.
+- **Beans left** (estimate): after “I refilled the beans” (250 / 500 / 1000 g or another weight) the panel takes grams off for every coffee, including ones started on the machine itself, from the product counters. It shows “Beans for about 3 days”, and when the machine reports “No beans” the estimate drops to zero. Grams per drink are an approximation (the machine does not report them), so there is a “grind less / more” correction from −20% to +30%. Data in `data/beans.json`.
+- **Recent messages**: the Machine tab shows when e.g. “No beans” or “Empty the tray” appeared and cleared. Statistics count water refills, grounds and tray emptied over the last 7 days. Messages are logged whenever the panel reads the machine status (`data/alerts.jsonl`).
+- **Undo delete**: a deleted coffee or profile can be brought back for 6 s with “Undo” in the notification, in the same place on the list and with its counters.
 - **Coffee for later**: pick a day and time (up to 30 days ahead) and the panel server brews the saved coffee by itself at that moment with the ordinary brew command, Lightbrew and Sweet foam included. Every device sees the plans on My coffees and can cancel them there. The computer running the panel must be on at that time; a plan more than 10 minutes late (server off, machine busy) is skipped and recorded in the history as failed. Plans live in `data/schedule.json`.
 - **Order for guests**: collect coffees from the menu and from household members (with a −/＋ count and the guest's name), start once, and the panel brews them one after another, asking before each next one whether a cup is in place.
 - **Machine warnings everywhere**: a message count on the “Machine” tab and a warning in the brew dialog (e.g. “No beans”).
@@ -20,7 +24,7 @@ Polska wersja: [README.md](README.md).
 - **Machine status**: messages, maintenance wear, counters, drink statistics.
 - **Maintenance with a step-by-step guide**: cleaning, descaling, filter, milk system rinse and cleaning.
 - **Tidy coffees**: duplicate, copy to another profile, reorder.
-- **Machine configuration**: water hardness, auto off, display language, units, brewing mode and the WiFi module, and a new machine can be set up over WiFi and Bluetooth. Plus a profile backup.
+- **Machine configuration**: water hardness, auto off, display language, units, brewing mode and the WiFi module, and a new machine can be set up over WiFi and Bluetooth. Plus a profile backup and an **automatic daily backup**: once a day the server saves profiles, history, plans, beans and messages to `data/backups/YYYY-MM-DD.zip`, keeps the last 14, and each one can be downloaded or restored in Settings (the server makes today's backup before restoring).
 - **All API functions**: a console with the library's 53 commands, generated from its registry.
 - **Three panel languages**: Polish, English and German, chosen separately on each device.
 - **A mobile app**: the panel is built for a phone and looks the same on a computer (one narrow column). The home-screen shortcut has an icon in the panel's style.
@@ -453,6 +457,8 @@ server/
   gateway.py         ONE connection to the module, queue, brew jobs
   profiles.py        profiles + coffees in data/profiles.json (atomic writes), order, backup
   history.py         brew history in data/history.jsonl (one JSON line per brew)
+  meter.py           machine message log, maintenance forecast and bean estimate (data/alerts.jsonl, wear.jsonl, beans.json)
+  backup.py          daily backup of data/ to data/backups/*.zip (last 14)
 ```
 
 **Why a “gateway”:** the WiFi Connect module accepts only one connection and drops quick successive
@@ -500,6 +506,8 @@ and shows the text as it is for anything else, such as English errors from the l
 | “Pause milk → coffee” parameter | ✅ works, tested |
 | Interactive process steps (maintenance guide) | ✅ work, tested |
 | PMode, timer, machine languages | ⚠️ experimental, tested on the simulator only |
+| Maintenance forecast, beans left | ⚠️ estimates; checked on the simulator and with stub tests. The simulator does not raise product counters, so taking beans off after a brew needs a real machine to confirm |
+| Recent messages, Undo, automatic backups | ✅ checked on the simulator |
 | Coffee for later (brewed by the panel server) | ⚠️ checked on the simulator; the brew itself is the same command as “Brew” |
 | Machine timer (`coffee-timer`) | ⚠️ experimental, only in “All functions”, checked on the simulator only |
 | Pairing from the panel (“Pair machine” button) | ✅ works, tested |
@@ -548,6 +556,8 @@ the simulator (`--simulate-setup`).
 **Not checked**: adding the shortcut to the iPhone home screen (Chrome or Safari), and Safari on iOS in general.
 
 The December 2026 features (usual coffee at this time, the “Coffee ready” signal, “This week” and CSV, coffee for later) were checked on the simulator in Chrome at 390 and 360 px in Polish, English and German, with no horizontal scrolling. Checked: the suggestion from seeded history, the signal only after a finished brew (not after a cancelled one, nothing with sound off), the CSV file with a UTF-8 BOM, the week figures against a manual count, and coffee for later: `POST /api/schedule` refuses a missing confirmation, a moment less than a minute or more than 30 days ahead and unknown options; the plan is saved to disk, shows in `/api/gateway`, cancelling works, and a plan 70 s ahead was brewed by the server by itself and recorded in the history. A busy machine (retry), a plan more than 10 minutes late and a missing pairing were checked with a stub machine. The day and time sheet was checked at 390, 360 and 320 px. **Not checked**: coffee for later on a real machine, Safari on an iPhone (the date and time fields), and the sound on an iPhone.
+
+The third-round features (Undo, automatic backups, recent messages, maintenance forecast, beans left) were checked with unit tests: the forecast from synthetic readings and its restart after maintenance, bean deduction and a new baseline when counters go back, the message change log, creating, pruning to 14 and reading backups, and restoring a coffee and a profile with conflict detection. The read after a brew and the reaction to “No beans” were checked with a stub machine. On the simulator through the API: refusals (bad weight, unconfirmed restore, missing header, unknown backup), downloading and restoring a backup. In Chrome at 390 and 360 px in Polish, English and German, with no horizontal scrolling: the chips on My coffees, forecast and beans on Machine, refilling and correcting beans, deleting a coffee and a profile with Undo, backups in Settings. **Not checked** on a real E8: taking beans off from the counters and how accurate both estimates are.
 
 The languages were checked on the simulator in Chrome:
 

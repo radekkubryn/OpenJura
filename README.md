@@ -14,13 +14,17 @@ English version: [README.en.md](README.en.md).
 - **Zwykle o tej porze**: gdy w ostatnich 30 dniach ktoś pił tę samą kawę co najmniej 3 razy w oknie ±90 minut od obecnej godziny, Moje kawy podsuwają ją zamiast ostatniej.
 - **Kawa gotowa**: krótki dźwięk, wibracja (tylko Android) i „☕ Gotowe” w tytule karty po zaparzeniu. Włączane osobno na każdym urządzeniu w Ustawieniach.
 - **Kawa na później**: wybierz dzień i godzinę (do 30 dni naprzód), a serwer panelu sam zaparzy zapisaną kawę o tej porze zwykłym poleceniem parzenia, także z Lightbrew i Sweet foam. Plany widać i odwołuje się je na Moje kawy, na każdym urządzeniu. Komputer z panelem musi wtedy działać; plan spóźniony o ponad 10 minut (serwer wyłączony, ekspres zajęty) jest pomijany i trafia do historii jako nieudany. Plany są w `data/schedule.json`.
+- **Prognoza konserwacji** (szacunek): „Czyszczenie za ok. 2 dni”, „Odkamienianie za ok. 26 dni” pod wskaźnikami zużycia, z tempa wzrostu zużycia w ostatnich 14 dniach. Prognoza pojawia się po co najmniej 2 dniach odczytów. Gdy zostają mniej niż 3 dni, na Moje kawy pojawia się żeton. Dane w `data/wear.jsonl`.
+- **Zapas ziaren** (szacunek): po „Uzupełniłem ziarna” (250 / 500 / 1000 g albo inna waga) panel odejmuje gramy za każdą kawę, także naciśniętą na samym ekspresie, na podstawie liczników napojów. Pokazuje „Ziaren na ok. 3 dni”, a gdy ekspres zgłosi „Brak ziaren”, szacunek spada do zera. Gramatura na napój to przybliżenie (ekspres jej nie podaje), dlatego jest korekta „mielę mniej / więcej” od −20% do +30%. Dane w `data/beans.json`.
+- **Ostatnie komunikaty**: zakładka Ekspres pokazuje, kiedy pojawił się i zniknął np. „Brak ziaren” albo „Opróżnij tackę”. Statystyki liczą uzupełnienia wody i opróżnienia fusów i tacki w ostatnich 7 dniach. Komunikaty zapisują się, gdy panel odczytuje stan ekspresu (`data/alerts.jsonl`).
+- **Cofnij usunięcie**: usuniętą kawę albo profil można przywrócić przez 6 s przyciskiem „Cofnij” w powiadomieniu, z tym samym miejscem na liście i licznikami.
 - **Zamówienie dla gości**: zbierasz kawy z menu i od domowników (z liczbą sztuk −/＋ i imieniem gościa), uruchamiasz raz, a panel parzy je po kolei i przed każdą następną pyta, czy kubek jest podstawiony.
 - **Ostrzeżenia ekspresu wszędzie**: liczba komunikatów na zakładce „Ekspres” i ostrzeżenie w oknie parzenia (np. „Brak ziaren”).
 - **Statystyki domowników**: kto ile pije, ulubione kawy, godziny parzenia, ostatnie parzenia, podsumowanie „Ten tydzień” (porównanie z poprzednimi 7 dniami) i eksport historii do CSV.
 - **Stan ekspresu**: komunikaty, zużycie do konserwacji, liczniki, statystyki napojów.
 - **Konserwacja z kreatorem krok po kroku**: czyszczenie, odkamienianie, filtr, płukanie i czyszczenie układu mleka.
 - **Porządek w kawach**: duplikowanie, kopiowanie do innego profilu, zmiana kolejności.
-- **Konfiguracja ekspresu**: twardość wody, auto-off, język, jednostki, tryb parzenia i moduł WiFi, a nowy ekspres można skonfigurować przez WiFi i Bluetooth. Do tego kopia zapasowa profili.
+- **Konfiguracja ekspresu**: twardość wody, auto-off, język, jednostki, tryb parzenia i moduł WiFi, a nowy ekspres można skonfigurować przez WiFi i Bluetooth. Do tego kopia zapasowa profili oraz **automatyczna kopia dzienna**: serwer raz na dobę zapisuje profile, historię, plany, ziarna i komunikaty do `data/backups/RRRR-MM-DD.zip`, trzyma 14 ostatnich, a w Ustawieniach każdą można pobrać albo przywrócić (przed przywróceniem serwer robi dzisiejszą kopię).
 - **Wszystkie funkcje API**: konsola z 53 komendami biblioteki, wygenerowana z jej rejestru.
 - **Trzy języki panelu**: polski, angielski i niemiecki, wybierane osobno na każdym urządzeniu.
 - **Aplikacja mobilna**: panel jest zrobiony pod telefon, a na komputerze wygląda tak samo (jedna wąska kolumna). Skrót na ekranie początkowym ma ikonę w stylu panelu.
@@ -449,6 +453,8 @@ server/
   ble_probe.py       skan Bluetooth tylko do odczytu, uruchamiany w osobnym procesie
   profiles.py        profile + kawy w data/profiles.json (zapis atomowy), kolejność, kopia zapasowa
   history.py         historia parzeń w data/history.jsonl (jedna linia JSON na parzenie)
+  meter.py           komunikaty ekspresu, prognoza konserwacji i szacunek ziaren (data/alerts.jsonl, wear.jsonl, beans.json)
+  backup.py          dzienna kopia zapasowa data/ do data/backups/*.zip (14 ostatnich)
 ```
 
 **Dlaczego „gateway”:** moduł WiFi Connect przyjmuje tylko jedno połączenie i zrywa szybkie,
@@ -497,6 +503,8 @@ a resztę, np. angielskie błędy biblioteki, pokazuje bez zmian.
 | Parametr „przerwa mleko → kawa” | ✅ działa, przetestowany |
 | Interaktywne kroki procesów (kreator konserwacji) | ✅ działają, przetestowane |
 | PMode, timer, języki ekspresu | ⚠️ eksperymentalne, testowane tylko na symulatorze |
+| Prognoza konserwacji, zapas ziaren | ⚠️ szacunki; sprawdzone na symulatorze i testami z atrapą. Symulator nie zwiększa liczników napojów, więc odejmowanie ziaren po parzeniu sprawdzi dopiero prawdziwy ekspres |
+| Ostatnie komunikaty, Cofnij, kopie automatyczne | ✅ sprawdzone na symulatorze |
 | Kawa na później (parzenie przez serwer panelu) | ⚠️ sprawdzone na symulatorze; samo parzenie jest tym samym poleceniem, co „Parz” |
 | Timer ekspresu (`coffee-timer`) | ⚠️ eksperymentalne, tylko w „Wszystkich funkcjach”, sprawdzone tylko na symulatorze |
 | Parowanie z panelu (przycisk „Sparuj ekspres”) | ✅ działa, przetestowane |
@@ -543,6 +551,8 @@ parzenie i odczyt po nim, `409` w trakcie parzenia i `404` poza symulatorem (`--
 **Nie sprawdzono** dodawania skrótu na ekranie początkowym iPhone'a (Chrome ani Safari) ani Safari na iOS w ogóle.
 
 Funkcje z grudnia 2026 (zwykła kawa o tej porze, sygnał „Kawa gotowa”, „Ten tydzień” i CSV, kawa na później) sprawdzono na symulatorze w Chrome przy 390 i 360 px po polsku, angielsku i niemiecku, bez poziomego przewijania. Sprawdzono: podpowiedź z zasianej historii, sygnał tylko po udanym parzeniu (nie po przerwanym, nic przy wyłączonym dźwięku), plik CSV z BOM UTF-8, liczby tygodnia z ręcznym przeliczeniem oraz kawę na później: `POST /api/schedule` odrzuca brak potwierdzenia, termin krótszy niż minuta lub dalszy niż 30 dni i nieznane opcje; plan zapisuje się na dysku, widać go w `/api/gateway`, odwołanie działa, a plan na za 70 s serwer zaparzył sam i zapisał w historii. Ekspres zajęty (ponowna próba), plan spóźniony ponad 10 minut i brak parowania sprawdzono testem z atrapą ekspresu. Okno wyboru dnia i godziny sprawdzono przy 390, 360 i 320 px. **Nie sprawdzono** kawy na później na prawdziwym ekspresie, Safari na iPhonie (pola daty i godziny) ani dźwięku na iPhonie.
+
+Funkcje z trzeciej rundy (Cofnij, kopie automatyczne, ostatnie komunikaty, prognoza konserwacji, zapas ziaren) sprawdzono testami jednostkowymi: prognoza z syntetycznych odczytów i restart po wykonanej konserwacji, odejmowanie ziaren i nowa linia bazowa po cofnięciu liczników, zapis zmian komunikatów, tworzenie, przycinanie do 14 i odczyt kopii, przywracanie kawy i profilu z wykrywaniem konfliktu. Odczyt po parzeniu i reakcję na „Brak ziaren” sprawdzono z atrapą ekspresu. Na symulatorze przez API: odmowy (zła waga, brak potwierdzenia przywrócenia, brak nagłówka, nieznana kopia), pobranie i przywrócenie kopii. W Chrome przy 390 i 360 px po polsku, angielsku i niemiecku, bez poziomego przewijania: żetony na Moje kawy, prognoza i ziarna na Ekspresie, uzupełnienie i korekta ziaren, usunięcie kawy i profilu z „Cofnij”, kopie w Ustawieniach. **Nie sprawdzono** na prawdziwym E8: odejmowania ziaren z liczników i trafności obu szacunków.
 
 Wersje językowe sprawdzono na symulatorze w Chrome:
 
