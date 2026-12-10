@@ -11,9 +11,12 @@ Polska wersja: [README.md](README.md).
 - **Coffee editor** with a live preview. The SVG illustration changes together with the parameters.
 - **Brewing with progress** (`@TV:` frames) and a “Stop” button (`@TG:FF`).
 - **Quick brew**: “Again” repeats the last coffee with one tap, and a link opens one specific coffee (iPhone shortcut, NFC sticker).
+- **Usual at this time**: when someone drank the same coffee at least 3 times in the last 30 days within ±90 minutes of the current time, My coffees offers it instead of the last one.
+- **Coffee ready**: a short chime, vibration (Android only) and “☕ Ready” in the tab title when a brew finishes. Switched on per device in Settings.
+- **Coffee for later** (experimental): schedule a saved coffee 1 minute to 16 hours ahead. Every device sees the schedule on My coffees. It can only be cancelled on the machine, and Lightbrew and Sweet foam do not work with scheduling.
 - **Order for guests**: collect coffees from the menu and from household members (with a −/＋ count and the guest's name), start once, and the panel brews them one after another, asking before each next one whether a cup is in place.
 - **Machine warnings everywhere**: a message count on the “Machine” tab and a warning in the brew dialog (e.g. “No beans”).
-- **Household statistics**: who drinks how much, favourite coffees, brewing hours, recent brews.
+- **Household statistics**: who drinks how much, favourite coffees, brewing hours, recent brews, a “This week” summary (against the previous 7 days) and a CSV export of the history.
 - **Machine status**: messages, maintenance wear, counters, drink statistics.
 - **Maintenance with a step-by-step guide**: cleaning, descaling, filter, milk system rinse and cleaning.
 - **Tidy coffees**: duplicate, copy to another profile, reorder.
@@ -497,6 +500,7 @@ and shows the text as it is for anything else, such as English errors from the l
 | “Pause milk → coffee” parameter | ✅ works, tested |
 | Interactive process steps (maintenance guide) | ✅ work, tested |
 | PMode, timer, machine languages | ⚠️ experimental, tested on the simulator only |
+| Coffee for later (`coffee-timer`) | ⚠️ experimental, checked on the simulator only; no cancel command |
 | Pairing from the panel (“Pair machine” button) | ✅ works, tested |
 | Setup wizard (WiFi and Bluetooth) | ✅ works, tested (switched on in Settings) |
 | Sending WiFi details over Bluetooth | ✅ works, tested |
@@ -541,6 +545,8 @@ wizard from start to finish (including pairing). The pairing switch was checked 
 pairing again through “Search the network”, brewing and reading afterwards, `409` during a brew and `404` outside
 the simulator (`--simulate-setup`).
 **Not checked**: adding the shortcut to the iPhone home screen (Chrome or Safari), and Safari on iOS in general.
+
+The December 2026 features (usual coffee at this time, the “Coffee ready” signal, “This week” and CSV, coffee for later) were checked on the simulator in Chrome at 390 and 360 px in Polish, English and German, with no horizontal scrolling. Checked: the suggestion from seeded history, the signal only after a finished brew (not after a cancelled one, nothing with sound off), the CSV file with a UTF-8 BOM, the week figures against a manual count, and `POST /api/timer`: a missing confirmation, extra options, a bad time and a time outside the 16 h window are refused, and a valid schedule is accepted by the simulator and shows in `/api/gateway`. **Not checked**: coffee for later on a real machine, and the sound on an iPhone.
 
 The languages were checked on the simulator in Chrome:
 

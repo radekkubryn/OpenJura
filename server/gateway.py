@@ -436,9 +436,17 @@ class Gateway:
                     "step": s.step,
                 }
             )
+        products = self.offline("products")["value"]
+        # The panel greys out "schedule" for drinks the machine XML marks Coffeetimer="false".
+        client = self._new_client()
+        for item in products.get("products", []):
+            try:
+                item["coffee_timer"] = bool(client.resolve_product(item["name"]).coffee_timer)
+            except Exception:  # noqa: BLE001 - a missing flag must not break the catalogue
+                item["coffee_timer"] = False
         return {
             "commands": commands,
-            "products": self.offline("products")["value"],
+            "products": products,
             "processes": [p.name for p in self.profile.processes],
             "settings": settings,
         }

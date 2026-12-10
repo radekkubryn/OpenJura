@@ -1043,3 +1043,51 @@ body.has-dock #toasts { bottom: calc(9.6rem + env(safe-area-inset-bottom)); }
 
 /* toasts carry no controls: taps go through them to the buttons underneath (process wizard, editor footer) */
 #toasts, .toast { pointer-events: none; }
+
+/* "Kawa gotowa" signal settings (sound / vibration on this device) */
+.signal-panel { margin-bottom: 1.2rem; }
+.signal-panel h3 { margin: 0 0 .2rem; }
+.signal-panel > p { margin: 0 0 .4rem; }
+.switch-row { display: flex; align-items: center; gap: 12px; min-height: 54px; cursor: pointer; }
+.switch-row + .switch-row { border-top: 1px solid var(--line); }
+.switch-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.switch-row input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--accent); }
+
+/* Statystyki: CSV button beside the title, "Ten tydzień" panel */
+.stats-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stats-title .btn { flex: none; }
+.panel.week { margin-bottom: 1.1rem; border-color: var(--accent); display: flex; flex-direction: column; gap: .8rem; }
+.week-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.week-head h3 { margin: 0; }
+.week-main { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.week-main strong { font: 700 2.75rem/1 "Space Grotesk", system-ui, sans-serif; }
+.week-delta { margin-left: auto; padding: 4px 10px; border-radius: 12px; background: var(--line); font-weight: 600; font-size: .82rem; white-space: nowrap; }
+.week-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.week-grid > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.week-grid strong { font-family: "Space Grotesk", system-ui, sans-serif; overflow-wrap: anywhere; }
+
+/* "Zwykle o tej porze": the usual coffee gets a filled Parz button and an amber edge */
+.again.usual { border-color: rgba(232,168,92,.55); }
+.again.usual .btn.primary { background: var(--accent); color: #1a1410; border-color: var(--accent); }
+.again.usual .btn.primary:hover { background: #f0b46c; }
+
+/* Kawa na godzinę: banner on Moje kawy and the schedule sheet */
+.timer-banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 12px; border: 1px dashed var(--accent); border-radius: 20px; background: #221b14; }
+.timer-banner .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.timer-banner strong { font-family: "Space Grotesk", system-ui, sans-serif; }
+.timer-ico { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--accent); color: #1a1410; display: grid; place-items: center; }
+.timer-ico svg { width: 20px; height: 20px; }
+.schedule { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.schedule-head { display: flex; align-items: center; gap: 10px; padding-right: 44px; }
+.schedule-head h2 { margin: 0; flex: 1; min-width: 0; }
+.schedule .tag { flex: none; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--muted); font-size: .75rem; font-weight: 600; }
+.schedule p { margin: 0; }
+.schedule input[type=time] { height: 64px; font: 700 2rem "Space Grotesk", system-ui, sans-serif; color-scheme: dark; border-color: var(--accent); }
+.schedule-presets { gap: 8px; flex-wrap: nowrap; }
+.schedule-presets .btn { flex: 1; justify-content: center; }
+.schedule .warn-box { display: flex; gap: 10px; align-items: flex-start; }
+.schedule .warn-box svg { width: 20px; height: 20px; flex: none; }
+.schedule-hint.bad { color: var(--bad); }
+.schedule-head { flex-wrap: wrap; }
+.schedule-head h2 { flex: 1 1 100%; }
+.schedule-head .tag { order: -1; }

@@ -60,6 +60,7 @@ const ICONS = {
   drop: '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/>',
   milk: '<path d="M8 3h8v4l2 4v10H6V11l2-4zM6 13h12"/>',
   eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 /** Maintenance processes: icons of the panel's own set (i18n.js keeps the emoji the step-by-step wizard still uses). */
 const PROCESS_ICON = { cleaning: "tablet", filter_change: "filter", descale: "drop", cappu_rinse: "milk", cappu_clean: "care" };
@@ -132,7 +133,7 @@ function modal(html, { wide = false, sheet = false, onClose } = {}) {
 }
 
 /** Explicit confirmation for anything with a physical effect on the machine. */
-function confirmAction({ title, text, danger, icon: glyph = icon("warn"), cta = tr("common.execute"), ctaIcon = "", preview = "", extra = "" }) {
+function confirmAction({ title, text, danger, icon: glyph = icon("warn"), cta = tr("common.execute"), ctaIcon = "", preview = "", extra = "", onConfirm }) {
   return new Promise((resolve) => {
     let done = false;
     const m = modal(
@@ -153,7 +154,7 @@ function confirmAction({ title, text, danger, icon: glyph = icon("warn"), cta = 
     const yes = $('[data-act="yes"]', m);
     $("#ack", m).onchange = (e) => (yes.disabled = !e.target.checked);
     $('[data-act="no"]', m).onclick = () => m.close();
-    yes.onclick = () => { done = true; resolve(true); m.close(); };
+    yes.onclick = () => { done = true; onConfirm?.(); resolve(true); m.close(); };
   });
 }
 
@@ -183,6 +184,10 @@ const S = {
   activeJob: null,
   // Last machine status the server has seen: alerts for the badge and the brew dialog.
   machine: { alerts: [], at: null },
+  // Brew history (newest last), for "usual at this hour" on Moje kawy; null until loaded.
+  history: null,
+  // The coffee scheduled with coffee-timer (from /api/gateway), or null.
+  timer: null,
 };
 
 const profile = () => S.profiles.find((p) => p.id === S.profileId) ?? null;
@@ -227,6 +232,75 @@ function paramSummary(productName, params = {}, presel = []) {
 }
 
 // ---------------------------------------------------------------------------
+// "coffee ready" signal: sound, vibration, tab title (this device only)
+// ---------------------------------------------------------------------------
+/** System notifications need HTTPS, the panel runs on plain HTTP in the home network. */
+const doneSignal = {
+  ctx: null,
+  title: null,
+  sound: () => store.get("jura.doneSound", true),
+  vibrate: () => store.get("jura.doneVibrate", true),
+  /** iOS only plays Web Audio started from a tap: call this inside the click handler. */
+  arm() {
+    if (!this.sound()) return;
+    try {
+      this.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === "suspended") this.ctx.resume();
+    } catch { this.ctx = null; }
+  },
+  chime() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return;
+    const t0 = ctx.currentTime + 0.02;
+    [[880, 0], [1175, 0.16], [1568, 0.32]].forEach(([f, at]) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + at);
+      g.gain.exponentialRampToValueAtTime(0.25, t0 + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.38);
+      o.connect(g).connect(ctx.destination);
+      o.start(t0 + at);
+      o.stop(t0 + at + 0.4);
+    });
+  },
+  fire(name) {
+    if (this.sound()) { try { this.chime(); } catch { /* no audio */ } }
+    if (this.vibrate()) { try { navigator.vibrate?.([120, 60, 120]); } catch { /* not supported */ } }
+    this.title ??= document.title;
+    document.title = `☕ ${tr("signal.tab_title", { name })}`;
+    const restore = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", restore);
+      window.removeEventListener("focus", restore);
+      setTimeout(() => { if (this.title != null) { document.title = this.title; this.title = null; } }, document.hasFocus() ? 6000 : 1500);
+    };
+    document.addEventListener("visibilitychange", restore);
+    window.addEventListener("focus", restore);
+    restore();
+  },
+};
+
+function signalPanel() {
+  const row = (key, on, label, sub) => `<label class="switch-row"><span class="grow"><span>${esc(tr(label))}</span>
+      <span class="muted small">${esc(tr(sub))}</span></span>
+      <input type="checkbox" role="switch" data-signal="${key}" ${on ? "checked" : ""}></label>`;
+  return `<article class="panel signal-panel"><h3>${esc(tr("signal.title"))}</h3>
+    <p class="muted small">${esc(tr("signal.text"))}</p>
+    ${row("jura.doneSound", doneSignal.sound(), "signal.sound", "signal.sound_sub")}
+    ${row("jura.doneVibrate", doneSignal.vibrate(), "signal.vibrate", "signal.vibrate_sub")}</article>`;
+}
+
+function bindSignal(el) {
+  $$("[data-signal]", el).forEach((c) => (c.onchange = () => {
+    store.set(c.dataset.signal, c.checked);
+    // Switching the sound on is a tap: unlock audio and play a sample.
+    if (c.dataset.signal === "jura.doneSound" && c.checked) { doneSignal.arm(); setTimeout(() => doneSignal.chime(), 60); }
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // brewing
 // ---------------------------------------------------------------------------
 const ALERT_SEVERE = (a) => ["bad", "warn"].includes(ALERT_LEVEL(a));
@@ -256,6 +330,7 @@ async function brew({ product, params = {}, preselections = [], title, profile_i
     extra: brewWarnings(product),
     cta: tr("brew.cta"),
     ctaIcon: icon("cup"),
+    onConfirm: () => doneSignal.arm(),
   });
   if (!ok) return;
   try {
@@ -335,12 +410,13 @@ function followJob(job, drink, { onEnd } = {}) {
       $(".brew-pct", ov).textContent = "100%";
       $(".brew-state", ov).textContent = jobMsg(cur);
       ov.classList.add("celebrate");
+      doneSignal.fire(drink.title || drinkLabel(drink.product));
       if (!onEnd) toast(tr("brew.ready_toast", { name: drink.title || drinkLabel(drink.product) }), "ok");
     } else {
       $(".brew-state", ov).textContent = jobMsg(cur) || cur.state;
       if (!onEnd) toast(jobMsg(cur) || tr("brew.interrupted"), cur.state === "error" ? "error" : "info");
     }
-    await loadProfiles();
+    await Promise.all([loadProfiles(), loadHistory()]);
     if (location.hash.startsWith("#/profile")) render();
     if (onEnd) {
       await sleep(cur.state === "done" ? 1300 : 500);
@@ -525,6 +601,7 @@ async function orderBrew(key = null) {
   if (!it) return finishOrder();
   if (!S.meta.paired) return openPairDialog({ reason: tr("brew.pair_first") });
   if (S.activeJob) return orderFail(it, tr("brew.busy"));
+  doneSignal.arm();
   const title = orderTitle(it);
   const drink = { product: it.product, params: it.params, preselections: it.preselections, title };
   try {
@@ -1477,7 +1554,9 @@ function viewProfile(el) {
   }
   const p = profile();
   const last = p.drinks.filter((d) => d.last_brewed).sort((a, b) => b.last_brewed - a.last_brewed)[0];
-  el.innerHTML = `${kawySwitch("profile")}<section class="profile-head" style="--c:${esc(p.color)}">
+  const usual = usualDrink(p);
+  const quick = usual ? usual.drink : last;
+  el.innerHTML = `<div class="timer-slot"></div>${kawySwitch("profile")}<section class="profile-head" style="--c:${esc(p.color)}">
       <div class="avatar big"><span>${esc(p.emoji)}</span></div>
       <div class="ph-text"><h1>${esc(tr("profile.hello", { name: p.name }))}</h1>
       <p class="muted">${esc(p.drinks.length ? tr("profile.summary", { coffees: coffees(p.drinks.length), n: p.brews ?? 0 }) : tr("profile.empty"))}</p></div>
@@ -1487,10 +1566,10 @@ function viewProfile(el) {
         <button class="btn primary ph-add" data-act="add">${icon("plus")}${esc(tr("editor.new_title"))}</button>
       </div>
     </section>
-    ${last ? `<div class="again">
-      <div class="again-art">${drinkSVG(last.product, S.products[last.product], last.params, { preselections: last.preselections, animate: false })}</div>
-      <p><span class="muted small">${esc(tr("profile.last", { when: whenLabel(last.last_brewed) }))}</span><strong>${esc(last.title)}</strong></p>
-      <button class="btn primary" data-act="again">${icon("cup")}${esc(tr("profile.again"))}</button></div>` : ""}
+    ${quick ? `<div class="again${usual ? " usual" : ""}">
+      <div class="again-art">${drinkSVG(quick.product, S.products[quick.product], quick.params, { preselections: quick.preselections, animate: false })}</div>
+      <p><span class="muted small">${esc(usual ? tr("profile.usual", { n: usual.n }) : tr("profile.last", { when: whenLabel(last.last_brewed) }))}</span><strong>${esc(quick.title)}</strong></p>
+      <button class="btn primary" data-act="again">${icon("cup")}${esc(usual ? tr("drink.brew") : tr("profile.again"))}</button></div>` : ""}
     <div class="drink-grid">
       ${p.drinks.map((d, i) => `<article class="drink-card" style="--i:${i}" data-id="${d.id}">
           <div class="drink-art">${drinkSVG(d.product, S.products[d.product], d.params, { preselections: d.preselections })}</div>
@@ -1511,7 +1590,7 @@ function viewProfile(el) {
   $$('[data-act="add"]', el).forEach((b) => (b.onclick = () => openEditor()));
   $('.profile-head [data-act="edit"]', el).onclick = () => openProfileDialog(p);
   $('[data-act="switch"]', el).onclick = () => { selectProfile(null); render(); };
-  $('[data-act="again"]', el)?.addEventListener("click", () => brewDrink(p, last));
+  $('[data-act="again"]', el)?.addEventListener("click", () => brewDrink(p, quick));
   $$(".drink-card[data-id]", el).forEach((card) => {
     const d = p.drinks.find((x) => x.id === card.dataset.id);
     $('[data-act="brew"]', card).onclick = () => brewDrink(p, d);
@@ -1519,6 +1598,95 @@ function viewProfile(el) {
     $('[data-act="more"]', card).onclick = () => drinkMenu(p, d);
   });
   enableDrinkDrag(el, p);
+  renderTimerBanner();
+}
+
+// ---------------------------------------------------------------------------
+// coffee timer (experimental): schedule a saved coffee for later
+// ---------------------------------------------------------------------------
+/** "Zaplanowano: Cappuccino na 7:00" on Moje kawy, for every device (the server keeps it). */
+function renderTimerBanner() {
+  const slot = $(".timer-slot");
+  if (!slot) return;
+  const tm = S.timer;
+  if (!tm) { slot.innerHTML = ""; return; }
+  const ready = new Date(tm.ready_at * 1000);
+  const today = new Date();
+  const day = ready.toDateString() === today.toDateString() ? tr("timer.today") : tr("timer.tomorrow");
+  const who = tm.profile_name ? `${tm.profile_name} · ` : "";
+  slot.innerHTML = `<div class="timer-banner" role="status">
+      <span class="timer-ico" aria-hidden="true">${icon("clock")}</span>
+      <div class="grow"><strong>${esc(tr("timer.banner", { title: tm.title, at: tm.at }))}</strong>
+        <span class="muted small">${esc(who)}${esc(day)}. ${esc(tr("timer.only_machine"))}</span></div></div>`;
+}
+
+/** Why `d` cannot be scheduled, or "". */
+function scheduleBlocker(d) {
+  if (d.preselections?.length) return tr("timer.no_presel");
+  if (S.products[d.product]?.coffee_timer === false) return tr("timer.no_product", { name: drinkLabel(d.product) });
+  return "";
+}
+
+function openSchedule(p, d) {
+  if (!S.meta.paired) return openPairDialog({ reason: tr("brew.pair_first") });
+  const blocked = scheduleBlocker(d);
+  if (blocked) return toast(blocked, "error");
+  const pad = (n) => String(n).padStart(2, "0");
+  const inMin = (m) => { const t = new Date(Date.now() + m * 60000); return `${pad(t.getHours())}:${pad(t.getMinutes())}`; };
+  const presets = [[tr("timer.in_30"), () => inMin(30)], [tr("timer.in_60"), () => inMin(60)], [tr("timer.in_8h"), () => inMin(480)]];
+  // Minutes from now to the chosen time (rolled to tomorrow), as the library counts it.
+  const delayMin = (v) => {
+    const [h, mm] = v.split(":").map(Number);
+    const now = new Date();
+    return (h * 60 + mm - (now.getHours() * 60 + now.getMinutes()) + 1440) % 1440;
+  };
+  const m = modal(`<form class="schedule">
+      <div class="schedule-head"><h2>${esc(tr("timer.title", { title: d.title }))}</h2><span class="tag">${esc(tr("common.experimental"))}</span></div>
+      <p class="muted">${esc(tr("timer.text"))}</p>
+      <label class="field"><span>${esc(tr("timer.ready_at"))}</span><input type="time" name="at" required value="${inMin(60)}"></label>
+      <p class="muted small schedule-hint" aria-live="polite"></p>
+      <div class="row schedule-presets">${presets.map(([l], i) => `<button type="button" class="btn ghost" data-preset="${i}">${esc(l)}</button>`).join("")}</div>
+      <div class="warn-box">${icon("warn")}<p>${esc(tr("timer.warn"))}</p></div>
+      ${S.timer ? `<p class="muted small">${esc(tr("timer.replaces", { title: S.timer.title, at: S.timer.at }))}</p>` : ""}
+      <label class="check"><input type="checkbox" name="ack"> <span>${esc(tr("common.ack"))}</span></label>
+      <div class="row end">
+        <button type="button" class="btn ghost" data-act="no">${esc(tr("common.cancel"))}</button>
+        <button class="btn primary" data-act="yes" disabled>${icon("clock")}${esc(tr("timer.cta"))}</button>
+      </div></form>`, { sheet: PHONE_UI });
+  const form = $("form", m);
+  const yes = $('[data-act="yes"]', m);
+  const hint = $(".schedule-hint", m);
+  const inWindow = () => { const n = delayMin(form.at.value || "00:00"); return n >= 1 && n <= 960; };
+  const update = () => {
+    const n = form.at.value ? delayMin(form.at.value) : -1;
+    const ok = n >= 1 && n <= 960;
+    hint.textContent = !form.at.value ? "" : ok ? tr("timer.in", { h: Math.floor(n / 60), m: n % 60 }) : tr("timer.window");
+    hint.classList.toggle("bad", !ok);
+    yes.disabled = !form.ack.checked || !ok;
+  };
+  form.ack.onchange = update;
+  form.at.oninput = update;
+  update();
+  $('[data-act="no"]', m).onclick = () => m.close();
+  $$("[data-preset]", m).forEach((b) => (b.onclick = () => { form.at.value = presets[b.dataset.preset][1](); update(); }));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!form.ack.checked || !inWindow()) return;
+    yes.disabled = true;
+    try {
+      const res = await api("timer", {
+        method: "POST",
+        body: { product: d.product, params: d.params, preselections: d.preselections || [], title: d.title, profile_id: p.id, drink_id: d.id, at: form.at.value, confirm: true },
+      });
+      S.timer = res.timer;
+      m.close();
+      renderTimerBanner();
+      toast(tr("timer.done", { title: d.title, at: res.timer.at }), "ok");
+    } catch (err) {
+      yes.disabled = false;
+      toast(err.message, "error");
+    }
+  };
 }
 
 /** Edit, duplicate, copy, move, shortcut link and delete for one saved drink. */
@@ -1536,6 +1704,7 @@ function drinkMenu(p, d) {
       idx > 0 && { icon: icon("up"), label: tr("dm.earlier"), run: () => moveDrink(p, idx, idx - 1) },
       idx < p.drinks.length - 1 && { icon: icon("down"), label: tr("dm.later"), run: () => moveDrink(p, idx, idx + 1) },
       { icon: icon("link"), label: tr("dm.shortcut"), run: () => openShortcut(p, d) },
+      { icon: icon("clock"), label: tr("dm.schedule"), run: () => openSchedule(p, d) },
       { icon: icon("trash"), label: tr("dm.delete"), danger: true, run: () => deleteDrink(p, d) },
     ],
   });
@@ -1636,14 +1805,22 @@ function openShortcut(p, d) {
 
 function viewStats(el) {
   const range = store.get("jura.statsRange", "30");
-  el.innerHTML = `<section class="section-head row"><div><h1>${esc(tr("view.stats"))}</h1>
+  el.innerHTML = `<section class="section-head row"><div class="grow"><div class="stats-title"><h1>${esc(tr("view.stats"))}</h1>
+      <button type="button" class="btn ghost tiny" data-act="csv" disabled aria-label="${esc(tr("stats.csv_aria"))}">${icon("download")}CSV</button></div>
       <p class="muted">${esc(tr("stats.intro"))}</p></div>
       <div class="seg range" role="group" aria-label="${esc(tr("stats.range"))}">${[["7", tr("stats.days", { n: 7 })], ["30", tr("stats.days", { n: 30 })], ["all", tr("stats.all")]]
         .map(([k, l]) => `<button type="button" data-range="${k}" class="${k === range ? "on" : ""}" aria-pressed="${k === range}">${esc(l)}</button>`).join("")}</div></section>
     <div class="stats"><div class="skeleton tall"></div></div>`;
   $$("[data-range]", el).forEach((b) => (b.onclick = () => { store.set("jura.statsRange", b.dataset.range); viewStats(el); }));
   api("history")
-    .then((entries) => { if (location.hash.startsWith("#/stats")) drawStats($(".stats", el), entries, range); })
+    .then((entries) => {
+      if (!location.hash.startsWith("#/stats")) return;
+      S.history = entries;
+      drawStats($(".stats", el), entries, range);
+      const csv = $('[data-act="csv"]', el);
+      csv.disabled = !entries.length;
+      csv.onclick = () => exportHistoryCsv(entries);
+    })
     .catch((e) => { $(".stats", el).innerHTML = `<div class="alert bad"><span class="dot"></span>${esc(e.message)}</div>`; });
 }
 
@@ -1708,6 +1885,7 @@ function drawStats(box, entries, range) {
 
   const none = `<p class="muted small">${esc(tr("stats.none"))}</p>`;
   box.innerHTML = `<div class="kpis">${kpis.map(([n, l], i) => `<div class="kpi" style="--i:${i}"><strong>${n}</strong><span>${esc(l)}</span></div>`).join("")}</div>
+    ${weekPanel(done, now)}
     <div class="dash">
       <article class="panel"><h3>${esc(tr("stats.who"))}</h3><div class="bars people">${inRange.length
         ? bars(peopleRows, (r) => `<span class="who-cell"><span class="avatar xs" style="--c:${esc(r.color)}"><span>${esc(r.emoji)}</span></span>${esc(r.name)}</span>`)
@@ -1726,6 +1904,59 @@ function drawStats(box, entries, range) {
           <span title="${esc(STATE_ICON[e.state] ? tr(`stats.state.${e.state}`) : e.state)}">${STATE_ICON[e.state] ?? "•"}</span></li>`;
       }).join("")}</ul></article>
     </div>`;
+}
+
+/** Most frequent value of `key(e)` among `list`: [label source entry, count] or null. */
+function topBy(list, key) {
+  const m = new Map();
+  list.forEach((e) => { const k = key(e); const r = m.get(k) || { e, n: 0 }; r.n += 1; m.set(k, r); });
+  const best = [...m.values()].sort((a, b) => b.n - a.n)[0];
+  return best ? [best.e, best.n] : null;
+}
+
+/** "This week": the last 7 days against the 7 before, finished brews only. */
+function weekPanel(done, now) {
+  const week = done.filter((e) => e.ts >= now - 7 * 86400);
+  const prev = done.filter((e) => e.ts >= now - 14 * 86400 && e.ts < now - 7 * 86400).length;
+  if (!week.length && !prev) return "";
+  const diff = week.length - prev;
+  const pct = prev ? Math.round((diff / prev) * 100) : null;
+  const delta = diff === 0 ? tr("stats.week_same")
+    : `${diff > 0 ? "+" : "−"}${Math.abs(diff)}${pct != null ? ` · ${pct > 0 ? "+" : "−"}${Math.abs(pct)}%` : ""}`;
+  const fav = topBy(week, (e) => `${e.title}|${e.product}`);
+  const who = topBy(week, (e) => e.profile_id || "guest");
+  const whoName = who && (S.profiles.find((x) => x.id === who[0].profile_id)?.name ?? who[0].profile_name ?? tr("stats.no_profile"));
+  const cell = (label, value) => `<div><span class="muted small">${esc(tr(label))}</span><strong>${value ? esc(value) : "–"}</strong></div>`;
+  return `<article class="panel week">
+      <div class="week-head"><h3>${esc(tr("stats.week"))}</h3><span class="muted small">${esc(tr("stats.week_vs"))}</span></div>
+      <div class="week-main"><strong>${week.length}</strong><span class="muted">${esc(tr("stats.week_unit", { n: week.length }))}</span>
+        <span class="week-delta ${diff > 0 ? "up" : diff < 0 ? "down" : ""}">${esc(delta)}</span></div>
+      <div class="week-grid">${cell("stats.week_fav", fav && `${fav[0].title} · ${fav[1]}`)}${cell("stats.week_who", who && `${whoName} · ${who[1]}`)}</div>
+    </article>`;
+}
+
+/** History as CSV, built in the browser from what /api/history returned (BOM so Excel reads UTF-8). */
+function exportHistoryCsv(entries) {
+  const sep = getLang() === "en" ? "," : ";";
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = (ts) => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["csv.time", "csv.profile", "csv.coffee", "csv.drink", "csv.result"].map((k) => tr(k))];
+  entries.forEach((e) => {
+    const name = S.profiles.find((x) => x.id === e.profile_id)?.name ?? e.profile_name ?? tr("stats.no_profile");
+    const state = ["done", "cancelled", "error"].includes(e.state) ? tr(`stats.state.${e.state}`) : e.state;
+    rows.push([stamp(e.ts), name, e.title, drinkLabel(e.product), state]);
+  });
+  const body = "\ufeff" + rows.map((r) => r.map(q).join(sep)).join("\r\n") + "\r\n";
+  const url = URL.createObjectURL(new Blob([body], { type: "text/csv;charset=utf-8" }));
+  const d = new Date();
+  const a = Object.assign(document.createElement("a"), { href: url, download: `openjura-${tr("csv.file")}-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.csv` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  // The server only hands out the newest READ_LIMIT (5000) lines.
+  toast(entries.length >= 5000 ? tr("csv.limited", { n: entries.length }) : tr("csv.done", { n: entries.length }), "ok");
 }
 
 function viewMenu(el) {
@@ -2048,17 +2279,19 @@ function applyLang() {
 async function viewSettings(el) {
   if (!S.meta.paired) {
     unpairedView(el, tr("settings.title"), tr("settings.unpaired"));
-    $(".section-head", el).insertAdjacentHTML("afterend", langPanel() + simPanel() + setupPanel());
+    $(".section-head", el).insertAdjacentHTML("afterend", langPanel() + signalPanel() + simPanel() + setupPanel());
     el.insertAdjacentHTML("beforeend", backupPanel());
     bindSim(el);
     bindPairButtons(el);
     bindLang(el);
+    bindSignal(el);
     return bindBackup(el);
   }
   const wifi = [["set-name", "wifi.name"], ["set-pin", "wifi.pin"], ["set-ssid", "wifi.ssid"], ["set-password", "wifi.password"]];
   el.innerHTML = `<section class="section-head"><h1>${esc(tr("settings.title"))}</h1>
     <p class="muted">${esc(tr("settings.intro"))}</p></section>
     ${langPanel()}
+    ${signalPanel()}
     ${simPanel()}
     <div class="settings-grid"><div class="skeleton tall"></div></div>
     <article class="panel wifi"><h3>${esc(tr("settings.wifi"))}</h3>
@@ -2078,6 +2311,7 @@ async function viewSettings(el) {
   bindPairButtons(el);
   bindBackup(el);
   bindLang(el);
+  bindSignal(el);
   $$(".inline-form", el).forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault();
     const res = await runCommand(f.dataset.cmd, [$("input", f).value]);
@@ -2245,6 +2479,37 @@ async function runCommand(name, args = [], { quiet = false, timeout = 12 } = {})
 // ---------------------------------------------------------------------------
 // shell
 // ---------------------------------------------------------------------------
+/** Never fails: without history Moje kawy simply shows "Last". */
+async function loadHistory() {
+  try { S.history = await api("history"); } catch { /* keep what we had */ }
+}
+
+/**
+ * The coffee profile `p` usually drinks around this time: finished brews of
+ * the last 30 days within ±90 min of the current time of day, the most
+ * frequent drink with at least 3 of them that still exists. Else null.
+ */
+function usualDrink(p, now = new Date()) {
+  if (!S.history?.length) return null;
+  const since = now.getTime() / 1000 - 30 * 86400;
+  const minute = now.getHours() * 60 + now.getMinutes();
+  const counts = new Map();
+  S.history.forEach((e) => {
+    if (e.state !== "done" || e.profile_id !== p.id || !e.drink_id || e.ts < since) return;
+    const d = new Date(e.ts * 1000);
+    const diff = Math.abs(d.getHours() * 60 + d.getMinutes() - minute);
+    if (Math.min(diff, 1440 - diff) > 90) return;
+    counts.set(e.drink_id, (counts.get(e.drink_id) || 0) + 1);
+  });
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  for (const [id, n] of ranked) {
+    if (n < 3) break;
+    const drink = p.drinks.find((d) => d.id === id);
+    if (drink) return { drink, n };
+  }
+  return null;
+}
+
 async function loadProfiles() {
   S.profiles = await api("profiles");
   if (S.profileId && !profile()) selectProfile(null);
@@ -2327,7 +2592,9 @@ function render() {
     main.insertAdjacentHTML("afterbegin", `<div class="pair-banner"><span class="pair-banner-ico">${icon("link")}</span><p><strong>${esc(tr("banner.unpaired_title"))}</strong> ${esc(tr("banner.unpaired_text"))}</p><div class="row banner-acts"><button class="btn primary" data-act="pair-open">${esc(tr("pair.button"))}</button>${wizardOn() ? `<button class="btn ghost" data-act="setup-open">${icon("compass")}${esc(tr("setup.open"))}</button>` : ""}</div></div>`);
     bindPairButtons(main);
   }
-  document.title = `${view.title} · Jura`;
+  // While "coffee ready" shows in the tab title, keep it and only update the title it returns to.
+  if (doneSignal.title != null) doneSignal.title = `${view.title} · Jura`;
+  else document.title = `${view.title} · Jura`;
   renderOrderFab();
 }
 
@@ -2340,6 +2607,7 @@ async function pollGateway() {
     pill.querySelector("span").textContent = pairing ? tr("conn.pairing") : g.busy ? tr("conn.brewing", { title: g.job?.title ?? "…" })
       : tr(!S.meta.paired ? "conn.unpaired" : g.connected ? "conn.connected" : "conn.ready");
     if (g.machine?.at) { S.machine = g.machine; renderBadges(); }
+    if (JSON.stringify(g.timer ?? null) !== JSON.stringify(S.timer)) { S.timer = g.timer ?? null; renderTimerBanner(); }
   } catch {
     $("#conn").className = "pill off";
     $("#conn span").textContent = tr("conn.offline");
@@ -2432,6 +2700,11 @@ async function boot() {
   window.addEventListener("hashchange", render);
   render();
   hideSplash();
+  // Only Moje kawy uses it; redraw there unless a dialog is open on top.
+  loadHistory().then(() => {
+    const key = (location.hash.match(/^#\/(\w+)/) || [])[1] || "profile";
+    if (key === "profile" && !$(".modal-wrap") && !$(".brew-overlay")) render();
+  });
   // A brew started before a reload (or in another tab) keeps running on the
   // server; reattach so the progress view and the cancel button come back.
   let reattached = false;

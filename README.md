@@ -11,9 +11,12 @@ English version: [README.en.md](README.en.md).
 - **Edytor kawy** z podglądem na żywo. Ilustracja SVG zmienia się razem z parametrami.
 - **Parzenie z podglądem postępu** (ramki `@TV:`) i przyciskiem „Przerwij” (`@TG:FF`).
 - **Szybkie parzenie**: „Powtórz” ostatnią kawę jednym dotknięciem i link do konkretnej kawy (skrót na iPhonie, naklejka NFC).
+- **Zwykle o tej porze**: gdy w ostatnich 30 dniach ktoś pił tę samą kawę co najmniej 3 razy w oknie ±90 minut od obecnej godziny, Moje kawy podsuwają ją zamiast ostatniej.
+- **Kawa gotowa**: krótki dźwięk, wibracja (tylko Android) i „☕ Gotowe” w tytule karty po zaparzeniu. Włączane osobno na każdym urządzeniu w Ustawieniach.
+- **Kawa na godzinę** (eksperymentalne): zaplanuj zapisaną kawę od 1 minuty do 16 godzin naprzód. Plan widać na Moje kawy na każdym urządzeniu. Odwołać go można tylko na ekspresie, a opcje Lightbrew i Sweet foam nie działają z planowaniem.
 - **Zamówienie dla gości**: zbierasz kawy z menu i od domowników (z liczbą sztuk −/＋ i imieniem gościa), uruchamiasz raz, a panel parzy je po kolei i przed każdą następną pyta, czy kubek jest podstawiony.
 - **Ostrzeżenia ekspresu wszędzie**: liczba komunikatów na zakładce „Ekspres” i ostrzeżenie w oknie parzenia (np. „Brak ziaren”).
-- **Statystyki domowników**: kto ile pije, ulubione kawy, godziny parzenia, ostatnie parzenia.
+- **Statystyki domowników**: kto ile pije, ulubione kawy, godziny parzenia, ostatnie parzenia, podsumowanie „Ten tydzień” (porównanie z poprzednimi 7 dniami) i eksport historii do CSV.
 - **Stan ekspresu**: komunikaty, zużycie do konserwacji, liczniki, statystyki napojów.
 - **Konserwacja z kreatorem krok po kroku**: czyszczenie, odkamienianie, filtr, płukanie i czyszczenie układu mleka.
 - **Porządek w kawach**: duplikowanie, kopiowanie do innego profilu, zmiana kolejności.
@@ -494,6 +497,7 @@ a resztę, np. angielskie błędy biblioteki, pokazuje bez zmian.
 | Parametr „przerwa mleko → kawa” | ✅ działa, przetestowany |
 | Interaktywne kroki procesów (kreator konserwacji) | ✅ działają, przetestowane |
 | PMode, timer, języki ekspresu | ⚠️ eksperymentalne, testowane tylko na symulatorze |
+| Kawa na godzinę (`coffee-timer`) | ⚠️ eksperymentalne, sprawdzone tylko na symulatorze; brak komendy anulowania |
 | Parowanie z panelu (przycisk „Sparuj ekspres”) | ✅ działa, przetestowane |
 | Kreator konfiguracji (WiFi i Bluetooth) | ✅ działa, przetestowany (włączany w Ustawieniach) |
 | Przesłanie danych WiFi przez Bluetooth | ✅ działa, przetestowane |
@@ -536,6 +540,8 @@ i potwierdzeniem zapisu, „Wszystkie funkcje” z filtrami i konsolą, okno par
 do końca (z parowaniem). Przełącznik sparowania sprawdzono przez API: wyłączenie, ponowne parowanie przez „Szukaj w sieci”,
 parzenie i odczyt po nim, `409` w trakcie parzenia i `404` poza symulatorem (`--simulate-setup`).
 **Nie sprawdzono** dodawania skrótu na ekranie początkowym iPhone'a (Chrome ani Safari) ani Safari na iOS w ogóle.
+
+Funkcje z grudnia 2026 (zwykła kawa o tej porze, sygnał „Kawa gotowa”, „Ten tydzień” i CSV, kawa na godzinę) sprawdzono na symulatorze w Chrome przy 390 i 360 px po polsku, angielsku i niemiecku, bez poziomego przewijania. Sprawdzono: podpowiedź z zasianej historii, sygnał tylko po udanym parzeniu (nie po przerwanym, nic przy wyłączonym dźwięku), plik CSV z BOM UTF-8, liczby tygodnia z ręcznym przeliczeniem oraz `POST /api/timer`: brak potwierdzenia, opcje dodatkowe, zła godzina i godzina poza oknem 16 h są odrzucane, a poprawny plan przyjmuje symulator i widać go w `/api/gateway`. **Nie sprawdzono** kawy na godzinę na prawdziwym ekspresie ani dźwięku na iPhonie.
 
 Wersje językowe sprawdzono na symulatorze w Chrome:
 

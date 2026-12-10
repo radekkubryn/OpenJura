@@ -106,7 +106,15 @@ class App:
         # "no beans" etc. without a machine round-trip of its own.
         self.machine_status: dict[str, Any] = {"alerts": [], "at": None}
         self._status_refreshing = False
+        # The one coffee scheduled with coffee-timer (experimental), in memory only:
+        # the machine cannot be asked what it holds, and nothing here can cancel it.
+        self.timer: dict[str, Any] | None = None
         gateway.on_job_done(self._record_job)
+
+    def current_timer(self) -> dict[str, Any] | None:
+        if self.timer and self.timer["ready_at"] <= time.time():
+            self.timer = None
+        return self.timer
 
     def _record_job(self, job: Job) -> None:
         if job.kind == "brew" and job.state == "done":
@@ -379,7 +387,7 @@ class Handler(BaseHTTPRequestHandler):
         machine = dict(self.app.machine_status)
         # Age by the server's clock: a phone's clock may differ from this computer's.
         machine["age"] = round(time.time() - machine["at"]) if machine.get("at") else None
-        self._send(200, {**self.app.gateway.status(), "machine": machine})
+        self._send(200, {**self.app.gateway.status(), "machine": machine, "timer": self.app.current_timer()})
 
     def read(self, _body: dict[str, Any], name: str) -> None:
         result = self.app.gateway.run(name, timeout=10)
@@ -416,6 +424,42 @@ class Handler(BaseHTTPRequestHandler):
         }
         job = self.app.gateway.start_brew(product, args, meta)
         self._send(202, job.to_dict())
+
+    def timer(self, body: dict[str, Any]) -> None:
+        """Schedule a saved coffee for later (coffee-timer, APK-derived, untested on hardware)."""
+        if not body.get("confirm"):
+            raise coded(DestructiveCommandError, "timer_confirm")
+        at = str(body.get("at") or "")
+        if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", at):
+            raise coded(ValidationError, "timer_time")
+        hour, minute_of_hour = (int(x) for x in at.split(":"))
+        now = time.localtime()
+        delay = ((hour * 60 + minute_of_hour) - (now.tm_hour * 60 + now.tm_min)) % 1440 * 60
+        if not 60 <= delay <= 16 * 3600:  # the library's (and J.O.E.'s) window
+            raise coded(ValidationError, "timer_window")
+        if body.get("preselections"):
+            raise coded(ValidationError, "timer_presel")
+        product = str(body.get("product") or "")
+        if self.app.products.get(product, {}).get("coffee_timer") is False:
+            raise coded(ValidationError, "timer_product", product=product)
+        # Same key=value arguments brew takes, validated against the profile.
+        args = self.app.brew_args(product, body.get("params") or {}, [])
+        result = self.app.gateway.run("coffee-timer", [product, at, *args], allow_destructive=True, timeout=10)
+        value = result.get("value") or {}
+        if not value.get("accepted"):
+            raise coded(CommandError, "timer_rejected", reply=value.get("reply", "?"))
+        profile_id = body.get("profile_id")
+        profile = self.app.profiles.get(profile_id) if profile_id else None
+        minute = time.time() // 60 * 60
+        self.app.timer = {
+            "at": value.get("ready_at") or at,
+            "ready_at": minute + int(value.get("delay_seconds") or 0),
+            "product": product,
+            "title": body.get("title") or product,
+            "profile_id": profile["id"] if profile else None,
+            "profile_name": profile["name"] if profile else None,
+        }
+        self._send(200, {"timer": self.app.timer, "result": result})
 
     # -- API: simulator-only test switch ----------------------------------------
     def simulator_paired(self, body: dict[str, Any]) -> None:
@@ -564,6 +608,7 @@ ROUTES = [
     (r"/api/read/(info|brews|settings|counters|percent|status)", "GET", Handler.read),
     (r"/api/command", "POST", Handler.command),
     (r"/api/brew", "POST", Handler.brew),
+    (r"/api/timer", "POST", Handler.timer),
     (r"/api/simulator/paired", "POST", Handler.simulator_paired),
     (r"/api/pair/discover", "POST", Handler.pair_discover),
     (r"/api/pair", "POST", Handler.pair_start),
