@@ -436,17 +436,9 @@ class Gateway:
                     "step": s.step,
                 }
             )
-        products = self.offline("products")["value"]
-        # The panel greys out "schedule" for drinks the machine XML marks Coffeetimer="false".
-        client = self._new_client()
-        for item in products.get("products", []):
-            try:
-                item["coffee_timer"] = bool(client.resolve_product(item["name"]).coffee_timer)
-            except Exception:  # noqa: BLE001 - a missing flag must not break the catalogue
-                item["coffee_timer"] = False
         return {
             "commands": commands,
-            "products": products,
+            "products": self.offline("products")["value"],
             "processes": [p.name for p in self.profile.processes],
             "settings": settings,
         }
@@ -474,6 +466,11 @@ class Gateway:
         except _Captured as captured:
             return captured.frame
         raise CommandError("brew: nie zbudowano przepisu")
+
+    def check_brew(self, product: str, brew_args: list[str]) -> str:
+        """Validate a recipe now (e.g. for a coffee scheduled for later); raises like ``brew``."""
+        definition = self._new_client().resolve_product(product)
+        return self.validate_brew([definition.name, *brew_args])
 
     def start_brew(self, product: str, brew_args: list[str], meta: dict[str, Any]) -> Job:
         self._require_paired()

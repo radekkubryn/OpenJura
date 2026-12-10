@@ -3,4 +3,5 @@ __pycache__/
 *.pyc
 data/*.tmp
 data/history*.jsonl
+data/schedule*.json
 data/*.simulate.json

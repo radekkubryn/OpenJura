@@ -186,8 +186,8 @@ const S = {
   machine: { alerts: [], at: null },
   // Brew history (newest last), for "usual at this hour" on Moje kawy; null until loaded.
   history: null,
-  // The coffee scheduled with coffee-timer (from /api/gateway), or null.
-  timer: null,
+  // Coffees the server brews later (from /api/gateway), soonest first.
+  schedules: [],
 };
 
 const profile = () => S.profiles.find((p) => p.id === S.profileId) ?? null;
@@ -1598,92 +1598,138 @@ function viewProfile(el) {
     $('[data-act="more"]', card).onclick = () => drinkMenu(p, d);
   });
   enableDrinkDrag(el, p);
-  renderTimerBanner();
+  renderSchedules();
 }
 
 // ---------------------------------------------------------------------------
-// coffee timer (experimental): schedule a saved coffee for later
+// coffees for later: the panel server keeps the plan and brews at that moment
 // ---------------------------------------------------------------------------
-/** "Zaplanowano: Cappuccino na 7:00" on Moje kawy, for every device (the server keeps it). */
-function renderTimerBanner() {
+const MIN_AHEAD_MIN = 1;
+const MAX_AHEAD_DAYS = 30;
+const pad2 = (n) => String(n).padStart(2, "0");
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const isoDate = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const isoTime = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+/** "dziś 7:00", "jutro 7:00", else "pt 12 gru, 07:00" in the panel language. */
+function planWhen(ts) {
+  const d = new Date(ts * 1000);
+  const tag = LOCALES[getLang()].tag;
+  const time = d.toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((dayStart(d) - dayStart(new Date())) / 86400000);
+  if (days === 0) return tr("sched.today", { time });
+  if (days === 1) return tr("sched.tomorrow", { time });
+  return d.toLocaleString(tag, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+/** "za 45 min", "za 3 h 10 min", "za 4 dni". */
+function untilLabel(seconds) {
+  const min = Math.max(0, Math.round(seconds / 60));
+  if (min < 60) return tr("sched.in_min", { m: min });
+  if (min < 48 * 60) return tr("sched.in_h", { h: Math.floor(min / 60), m: min % 60 });
+  return tr("sched.in_days", { n: Math.round(min / 1440) });
+}
+
+/** Planned coffees on Moje kawy, for every device (the server keeps them), each with "cancel". */
+function renderSchedules() {
   const slot = $(".timer-slot");
   if (!slot) return;
-  const tm = S.timer;
-  if (!tm) { slot.innerHTML = ""; return; }
-  const ready = new Date(tm.ready_at * 1000);
-  const today = new Date();
-  const day = ready.toDateString() === today.toDateString() ? tr("timer.today") : tr("timer.tomorrow");
-  const who = tm.profile_name ? `${tm.profile_name} · ` : "";
-  slot.innerHTML = `<div class="timer-banner" role="status">
+  slot.innerHTML = S.schedules.map((plan) => `<div class="timer-banner" role="status">
       <span class="timer-ico" aria-hidden="true">${icon("clock")}</span>
-      <div class="grow"><strong>${esc(tr("timer.banner", { title: tm.title, at: tm.at }))}</strong>
-        <span class="muted small">${esc(who)}${esc(day)}. ${esc(tr("timer.only_machine"))}</span></div></div>`;
-}
-
-/** Why `d` cannot be scheduled, or "". */
-function scheduleBlocker(d) {
-  if (d.preselections?.length) return tr("timer.no_presel");
-  if (S.products[d.product]?.coffee_timer === false) return tr("timer.no_product", { name: drinkLabel(d.product) });
-  return "";
+      <div class="grow"><strong>${esc(tr("sched.banner", { title: plan.title, when: planWhen(plan.at) }))}</strong>
+        <span class="muted small">${plan.profile_name ? `${esc(plan.profile_name)} · ` : ""}${esc(tr("sched.keep_on"))}</span></div>
+      <button type="button" class="icon-btn" data-plan="${esc(plan.id)}" aria-label="${esc(tr("sched.cancel_aria", { title: plan.title }))}">${icon("x")}</button>
+    </div>`).join("");
+  $$("[data-plan]", slot).forEach((b) => (b.onclick = () => {
+    const plan = S.schedules.find((x) => x.id === b.dataset.plan);
+    if (!plan) return;
+    actionSheet({
+      title: tr("sched.cancel_title", { title: plan.title }),
+      sub: esc(planWhen(plan.at)),
+      items: [{
+        icon: icon("x"), label: tr("sched.cancel"), danger: true,
+        run: async () => {
+          try {
+            await api(`schedule/${plan.id}`, { method: "DELETE" });
+            toast(tr("sched.cancelled", { title: plan.title }), "ok");
+          } catch (e) { toast(e.message, "error"); }
+          S.schedules = S.schedules.filter((x) => x.id !== plan.id);
+          renderSchedules();
+        },
+      }],
+    });
+  }));
 }
 
 function openSchedule(p, d) {
   if (!S.meta.paired) return openPairDialog({ reason: tr("brew.pair_first") });
-  const blocked = scheduleBlocker(d);
-  if (blocked) return toast(blocked, "error");
-  const pad = (n) => String(n).padStart(2, "0");
-  const inMin = (m) => { const t = new Date(Date.now() + m * 60000); return `${pad(t.getHours())}:${pad(t.getMinutes())}`; };
-  const presets = [[tr("timer.in_30"), () => inMin(30)], [tr("timer.in_60"), () => inMin(60)], [tr("timer.in_8h"), () => inMin(480)]];
-  // Minutes from now to the chosen time (rolled to tomorrow), as the library counts it.
-  const delayMin = (v) => {
-    const [h, mm] = v.split(":").map(Number);
-    const now = new Date();
-    return (h * 60 + mm - (now.getHours() * 60 + now.getMinutes()) + 1440) % 1440;
-  };
+  // Default: one hour from now, rounded up to 5 minutes.
+  const first = new Date(Math.ceil((Date.now() + 3600000) / 300000) * 300000);
+  const today = new Date();
+  const last = new Date(today.getTime() + MAX_AHEAD_DAYS * 86400000);
+  const morning = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 7, 0);
+  const presets = [
+    [tr("sched.in_30"), () => new Date(Math.ceil((Date.now() + 1800000) / 60000) * 60000)],
+    [tr("sched.in_60"), () => new Date(Math.ceil((Date.now() + 3600000) / 60000) * 60000)],
+    [tr("sched.tomorrow_7"), () => morning],
+  ];
   const m = modal(`<form class="schedule">
-      <div class="schedule-head"><h2>${esc(tr("timer.title", { title: d.title }))}</h2><span class="tag">${esc(tr("common.experimental"))}</span></div>
-      <p class="muted">${esc(tr("timer.text"))}</p>
-      <label class="field"><span>${esc(tr("timer.ready_at"))}</span><input type="time" name="at" required value="${inMin(60)}"></label>
+      <h2>${esc(tr("sched.title", { title: d.title }))}</h2>
+      <p class="muted">${esc(tr("sched.text"))}</p>
+      <div class="schedule-when">
+        <label class="field"><span>${esc(tr("sched.date"))}</span><input type="date" name="date" required value="${isoDate(first)}" min="${isoDate(today)}" max="${isoDate(last)}"></label>
+        <label class="field"><span>${esc(tr("sched.time"))}</span><input type="time" name="time" required value="${isoTime(first)}"></label>
+      </div>
       <p class="muted small schedule-hint" aria-live="polite"></p>
       <div class="row schedule-presets">${presets.map(([l], i) => `<button type="button" class="btn ghost" data-preset="${i}">${esc(l)}</button>`).join("")}</div>
-      <div class="warn-box">${icon("warn")}<p>${esc(tr("timer.warn"))}</p></div>
-      ${S.timer ? `<p class="muted small">${esc(tr("timer.replaces", { title: S.timer.title, at: S.timer.at }))}</p>` : ""}
+      <div class="warn-box">${icon("warn")}<p>${esc(tr("sched.warn"))}</p></div>
       <label class="check"><input type="checkbox" name="ack"> <span>${esc(tr("common.ack"))}</span></label>
       <div class="row end">
         <button type="button" class="btn ghost" data-act="no">${esc(tr("common.cancel"))}</button>
-        <button class="btn primary" data-act="yes" disabled>${icon("clock")}${esc(tr("timer.cta"))}</button>
+        <button class="btn primary" data-act="yes" disabled>${icon("clock")}${esc(tr("sched.cta"))}</button>
       </div></form>`, { sheet: PHONE_UI });
   const form = $("form", m);
   const yes = $('[data-act="yes"]', m);
   const hint = $(".schedule-hint", m);
-  const inWindow = () => { const n = delayMin(form.at.value || "00:00"); return n >= 1 && n <= 960; };
+  // "YYYY-MM-DDTHH:MM" without a zone is local time on the phone.
+  const chosen = () => (form.date.value && form.time.value ? new Date(`${form.date.value}T${form.time.value}`) : null);
+  const ahead = () => { const c = chosen(); return c ? (c.getTime() - Date.now()) / 1000 : NaN; };
+  const valid = () => { const a = ahead(); return a >= MIN_AHEAD_MIN * 60 && a <= MAX_AHEAD_DAYS * 86400; };
   const update = () => {
-    const n = form.at.value ? delayMin(form.at.value) : -1;
-    const ok = n >= 1 && n <= 960;
-    hint.textContent = !form.at.value ? "" : ok ? tr("timer.in", { h: Math.floor(n / 60), m: n % 60 }) : tr("timer.window");
-    hint.classList.toggle("bad", !ok);
+    const ok = valid();
+    hint.textContent = !chosen() ? "" : ok ? `${planWhen(chosen().getTime() / 1000)} · ${untilLabel(ahead())}` : tr("sched.window");
+    hint.classList.toggle("bad", !!chosen() && !ok);
     yes.disabled = !form.ack.checked || !ok;
   };
   form.ack.onchange = update;
-  form.at.oninput = update;
+  form.date.oninput = update;
+  form.time.oninput = update;
   update();
   $('[data-act="no"]', m).onclick = () => m.close();
-  $$("[data-preset]", m).forEach((b) => (b.onclick = () => { form.at.value = presets[b.dataset.preset][1](); update(); }));
+  $$("[data-preset]", m).forEach((b) => (b.onclick = () => {
+    const t = presets[b.dataset.preset][1]();
+    form.date.value = isoDate(t);
+    form.time.value = isoTime(t);
+    update();
+  }));
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (!form.ack.checked || !inWindow()) return;
+    if (!form.ack.checked || !valid()) return;
     yes.disabled = true;
     try {
-      const res = await api("timer", {
+      const plan = await api("schedule", {
         method: "POST",
-        body: { product: d.product, params: d.params, preselections: d.preselections || [], title: d.title, profile_id: p.id, drink_id: d.id, at: form.at.value, confirm: true },
+        body: {
+          product: d.product, params: d.params, preselections: d.preselections || [], title: d.title,
+          profile_id: p.id, drink_id: d.id, at: Math.floor(chosen().getTime() / 1000), confirm: true,
+        },
       });
-      S.timer = res.timer;
+      S.schedules = [...S.schedules, plan].sort((a, b) => a.at - b.at);
       m.close();
-      renderTimerBanner();
-      toast(tr("timer.done", { title: d.title, at: res.timer.at }), "ok");
+      renderSchedules();
+      toast(tr("sched.done", { title: d.title, when: planWhen(plan.at) }), "ok");
     } catch (err) {
-      yes.disabled = false;
+      update();
       toast(err.message, "error");
     }
   };
@@ -2607,7 +2653,8 @@ async function pollGateway() {
     pill.querySelector("span").textContent = pairing ? tr("conn.pairing") : g.busy ? tr("conn.brewing", { title: g.job?.title ?? "…" })
       : tr(!S.meta.paired ? "conn.unpaired" : g.connected ? "conn.connected" : "conn.ready");
     if (g.machine?.at) { S.machine = g.machine; renderBadges(); }
-    if (JSON.stringify(g.timer ?? null) !== JSON.stringify(S.timer)) { S.timer = g.timer ?? null; renderTimerBanner(); }
+    const plans = g.schedules ?? [];
+    if (JSON.stringify(plans) !== JSON.stringify(S.schedules)) { S.schedules = plans; renderSchedules(); }
   } catch {
     $("#conn").className = "pill off";
     $("#conn span").textContent = tr("conn.offline");

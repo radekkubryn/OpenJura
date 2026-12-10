@@ -13,7 +13,7 @@ Polska wersja: [README.md](README.md).
 - **Quick brew**: “Again” repeats the last coffee with one tap, and a link opens one specific coffee (iPhone shortcut, NFC sticker).
 - **Usual at this time**: when someone drank the same coffee at least 3 times in the last 30 days within ±90 minutes of the current time, My coffees offers it instead of the last one.
 - **Coffee ready**: a short chime, vibration (Android only) and “☕ Ready” in the tab title when a brew finishes. Switched on per device in Settings.
-- **Coffee for later** (experimental): schedule a saved coffee 1 minute to 16 hours ahead. Every device sees the schedule on My coffees. It can only be cancelled on the machine, and Lightbrew and Sweet foam do not work with scheduling.
+- **Coffee for later**: pick a day and time (up to 30 days ahead) and the panel server brews the saved coffee by itself at that moment with the ordinary brew command, Lightbrew and Sweet foam included. Every device sees the plans on My coffees and can cancel them there. The computer running the panel must be on at that time; a plan more than 10 minutes late (server off, machine busy) is skipped and recorded in the history as failed. Plans live in `data/schedule.json`.
 - **Order for guests**: collect coffees from the menu and from household members (with a −/＋ count and the guest's name), start once, and the panel brews them one after another, asking before each next one whether a cup is in place.
 - **Machine warnings everywhere**: a message count on the “Machine” tab and a warning in the brew dialog (e.g. “No beans”).
 - **Household statistics**: who drinks how much, favourite coffees, brewing hours, recent brews, a “This week” summary (against the previous 7 days) and a CSV export of the history.
@@ -500,7 +500,8 @@ and shows the text as it is for anything else, such as English errors from the l
 | “Pause milk → coffee” parameter | ✅ works, tested |
 | Interactive process steps (maintenance guide) | ✅ work, tested |
 | PMode, timer, machine languages | ⚠️ experimental, tested on the simulator only |
-| Coffee for later (`coffee-timer`) | ⚠️ experimental, checked on the simulator only; no cancel command |
+| Coffee for later (brewed by the panel server) | ⚠️ checked on the simulator; the brew itself is the same command as “Brew” |
+| Machine timer (`coffee-timer`) | ⚠️ experimental, only in “All functions”, checked on the simulator only |
 | Pairing from the panel (“Pair machine” button) | ✅ works, tested |
 | Setup wizard (WiFi and Bluetooth) | ✅ works, tested (switched on in Settings) |
 | Sending WiFi details over Bluetooth | ✅ works, tested |
@@ -546,7 +547,7 @@ pairing again through “Search the network”, brewing and reading afterwards, 
 the simulator (`--simulate-setup`).
 **Not checked**: adding the shortcut to the iPhone home screen (Chrome or Safari), and Safari on iOS in general.
 
-The December 2026 features (usual coffee at this time, the “Coffee ready” signal, “This week” and CSV, coffee for later) were checked on the simulator in Chrome at 390 and 360 px in Polish, English and German, with no horizontal scrolling. Checked: the suggestion from seeded history, the signal only after a finished brew (not after a cancelled one, nothing with sound off), the CSV file with a UTF-8 BOM, the week figures against a manual count, and `POST /api/timer`: a missing confirmation, extra options, a bad time and a time outside the 16 h window are refused, and a valid schedule is accepted by the simulator and shows in `/api/gateway`. **Not checked**: coffee for later on a real machine, and the sound on an iPhone.
+The December 2026 features (usual coffee at this time, the “Coffee ready” signal, “This week” and CSV, coffee for later) were checked on the simulator in Chrome at 390 and 360 px in Polish, English and German, with no horizontal scrolling. Checked: the suggestion from seeded history, the signal only after a finished brew (not after a cancelled one, nothing with sound off), the CSV file with a UTF-8 BOM, the week figures against a manual count, and coffee for later: `POST /api/schedule` refuses a missing confirmation, a moment less than a minute or more than 30 days ahead and unknown options; the plan is saved to disk, shows in `/api/gateway`, cancelling works, and a plan 70 s ahead was brewed by the server by itself and recorded in the history. A busy machine (retry), a plan more than 10 minutes late and a missing pairing were checked with a stub machine. The day and time sheet was checked at 390, 360 and 320 px. **Not checked**: coffee for later on a real machine, Safari on an iPhone (the date and time fields), and the sound on an iPhone.
 
 The languages were checked on the simulator in Chrome:
 

@@ -87,13 +87,13 @@ MESSAGES: dict[str, str] = {
     "brew_cancel_unconfirmed": "Wysłano @TG:FF, ale ekspres nie potwierdził. Sprawdź, czy napój się zatrzymał.",
     "brew_done": "Gotowe — smacznego!",
     "brew_no_enjoy": "Brak potwierdzenia ENJOY w czasie 4 min — sprawdź ekspres.",
-    # coffee timer
-    "timer_confirm": "Zaplanowanie kawy wymaga potwierdzenia (confirm: true)",
-    "timer_time": "Podaj godzinę w formacie GG:MM.",
-    "timer_window": "Godzina musi wypaść od 1 minuty do 16 godzin od teraz.",
-    "timer_presel": "Opcje dodatkowe (np. Lightbrew, Sweet foam) nie działają z planowaniem.",
-    "timer_product": "{product}: ekspres nie pozwala planować tego napoju.",
-    "timer_rejected": "Ekspres nie przyjął planu ({reply}). Ten model może nie mieć timera kawy.",
+    # coffees scheduled for later
+    "schedule_confirm": "Zaplanowanie kawy wymaga potwierdzenia (confirm: true)",
+    "schedule_window": "Wybierz termin od 1 minuty do 30 dni od teraz.",
+    "schedule_off": "Planowanie kaw jest wyłączone na tym serwerze.",
+    "schedule_gone": "Tego planu już nie ma (kawa mogła się właśnie zaparzyć).",
+    "schedule_missed": "Pominięto zaplanowaną kawę {title}: serwer nie działał o tej godzinie albo ekspres był zajęty.",
+    "schedule_failed": "Nie udało się zaparzyć zaplanowanej kawy {title}: {detail}",
     # profiles and drinks
     "field_required": "Pole '{field}' jest wymagane",
     "unknown_product": "Nieznany napój: {product}",

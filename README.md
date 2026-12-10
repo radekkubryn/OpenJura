@@ -13,7 +13,7 @@ English version: [README.en.md](README.en.md).
 - **Szybkie parzenie**: „Powtórz” ostatnią kawę jednym dotknięciem i link do konkretnej kawy (skrót na iPhonie, naklejka NFC).
 - **Zwykle o tej porze**: gdy w ostatnich 30 dniach ktoś pił tę samą kawę co najmniej 3 razy w oknie ±90 minut od obecnej godziny, Moje kawy podsuwają ją zamiast ostatniej.
 - **Kawa gotowa**: krótki dźwięk, wibracja (tylko Android) i „☕ Gotowe” w tytule karty po zaparzeniu. Włączane osobno na każdym urządzeniu w Ustawieniach.
-- **Kawa na godzinę** (eksperymentalne): zaplanuj zapisaną kawę od 1 minuty do 16 godzin naprzód. Plan widać na Moje kawy na każdym urządzeniu. Odwołać go można tylko na ekspresie, a opcje Lightbrew i Sweet foam nie działają z planowaniem.
+- **Kawa na później**: wybierz dzień i godzinę (do 30 dni naprzód), a serwer panelu sam zaparzy zapisaną kawę o tej porze zwykłym poleceniem parzenia, także z Lightbrew i Sweet foam. Plany widać i odwołuje się je na Moje kawy, na każdym urządzeniu. Komputer z panelem musi wtedy działać; plan spóźniony o ponad 10 minut (serwer wyłączony, ekspres zajęty) jest pomijany i trafia do historii jako nieudany. Plany są w `data/schedule.json`.
 - **Zamówienie dla gości**: zbierasz kawy z menu i od domowników (z liczbą sztuk −/＋ i imieniem gościa), uruchamiasz raz, a panel parzy je po kolei i przed każdą następną pyta, czy kubek jest podstawiony.
 - **Ostrzeżenia ekspresu wszędzie**: liczba komunikatów na zakładce „Ekspres” i ostrzeżenie w oknie parzenia (np. „Brak ziaren”).
 - **Statystyki domowników**: kto ile pije, ulubione kawy, godziny parzenia, ostatnie parzenia, podsumowanie „Ten tydzień” (porównanie z poprzednimi 7 dniami) i eksport historii do CSV.
@@ -497,7 +497,8 @@ a resztę, np. angielskie błędy biblioteki, pokazuje bez zmian.
 | Parametr „przerwa mleko → kawa” | ✅ działa, przetestowany |
 | Interaktywne kroki procesów (kreator konserwacji) | ✅ działają, przetestowane |
 | PMode, timer, języki ekspresu | ⚠️ eksperymentalne, testowane tylko na symulatorze |
-| Kawa na godzinę (`coffee-timer`) | ⚠️ eksperymentalne, sprawdzone tylko na symulatorze; brak komendy anulowania |
+| Kawa na później (parzenie przez serwer panelu) | ⚠️ sprawdzone na symulatorze; samo parzenie jest tym samym poleceniem, co „Parz” |
+| Timer ekspresu (`coffee-timer`) | ⚠️ eksperymentalne, tylko w „Wszystkich funkcjach”, sprawdzone tylko na symulatorze |
 | Parowanie z panelu (przycisk „Sparuj ekspres”) | ✅ działa, przetestowane |
 | Kreator konfiguracji (WiFi i Bluetooth) | ✅ działa, przetestowany (włączany w Ustawieniach) |
 | Przesłanie danych WiFi przez Bluetooth | ✅ działa, przetestowane |
@@ -541,7 +542,7 @@ do końca (z parowaniem). Przełącznik sparowania sprawdzono przez API: wyłąc
 parzenie i odczyt po nim, `409` w trakcie parzenia i `404` poza symulatorem (`--simulate-setup`).
 **Nie sprawdzono** dodawania skrótu na ekranie początkowym iPhone'a (Chrome ani Safari) ani Safari na iOS w ogóle.
 
-Funkcje z grudnia 2026 (zwykła kawa o tej porze, sygnał „Kawa gotowa”, „Ten tydzień” i CSV, kawa na godzinę) sprawdzono na symulatorze w Chrome przy 390 i 360 px po polsku, angielsku i niemiecku, bez poziomego przewijania. Sprawdzono: podpowiedź z zasianej historii, sygnał tylko po udanym parzeniu (nie po przerwanym, nic przy wyłączonym dźwięku), plik CSV z BOM UTF-8, liczby tygodnia z ręcznym przeliczeniem oraz `POST /api/timer`: brak potwierdzenia, opcje dodatkowe, zła godzina i godzina poza oknem 16 h są odrzucane, a poprawny plan przyjmuje symulator i widać go w `/api/gateway`. **Nie sprawdzono** kawy na godzinę na prawdziwym ekspresie ani dźwięku na iPhonie.
+Funkcje z grudnia 2026 (zwykła kawa o tej porze, sygnał „Kawa gotowa”, „Ten tydzień” i CSV, kawa na później) sprawdzono na symulatorze w Chrome przy 390 i 360 px po polsku, angielsku i niemiecku, bez poziomego przewijania. Sprawdzono: podpowiedź z zasianej historii, sygnał tylko po udanym parzeniu (nie po przerwanym, nic przy wyłączonym dźwięku), plik CSV z BOM UTF-8, liczby tygodnia z ręcznym przeliczeniem oraz kawę na później: `POST /api/schedule` odrzuca brak potwierdzenia, termin krótszy niż minuta lub dalszy niż 30 dni i nieznane opcje; plan zapisuje się na dysku, widać go w `/api/gateway`, odwołanie działa, a plan na za 70 s serwer zaparzył sam i zapisał w historii. Ekspres zajęty (ponowna próba), plan spóźniony ponad 10 minut i brak parowania sprawdzono testem z atrapą ekspresu. Okno wyboru dnia i godziny sprawdzono przy 390, 360 i 320 px. **Nie sprawdzono** kawy na później na prawdziwym ekspresie, Safari na iPhonie (pola daty i godziny) ani dźwięku na iPhonie.
 
 Wersje językowe sprawdzono na symulatorze w Chrome:
 

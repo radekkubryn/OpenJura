@@ -1078,16 +1078,20 @@ body.has-dock #toasts { bottom: calc(9.6rem + env(safe-area-inset-bottom)); }
 .timer-ico { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--accent); color: #1a1410; display: grid; place-items: center; }
 .timer-ico svg { width: 20px; height: 20px; }
 .schedule { display: flex; flex-direction: column; gap: 12px; text-align: left; }
-.schedule-head { display: flex; align-items: center; gap: 10px; padding-right: 44px; }
-.schedule-head h2 { margin: 0; flex: 1; min-width: 0; }
-.schedule .tag { flex: none; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--muted); font-size: .75rem; font-weight: 600; }
 .schedule p { margin: 0; }
-.schedule input[type=time] { height: 64px; font: 700 2rem "Space Grotesk", system-ui, sans-serif; color-scheme: dark; border-color: var(--accent); }
+.schedule h2 { margin: 0; padding-right: 44px; }
+/* Date + time side by side. iOS gives date/time inputs an intrinsic width that ignores width:100%:
+   appearance:none + min-width:0 inside minmax(0,1fr) tracks keeps them inside the sheet. */
+.schedule-when { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
+.schedule-when .field { min-width: 0; margin: 0; }
+.schedule-when input { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box;
+  height: 52px; padding: 0 12px; font: 600 1.05rem "Space Grotesk", system-ui, sans-serif; color-scheme: dark; border-color: var(--accent); text-align: left; }
+.schedule-when input::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.schedule-presets .btn { padding-inline: .5rem; white-space: nowrap; }
+.timer-banner + .timer-banner { margin-top: -4px; }
+.timer-banner .icon-btn { flex: none; }
 .schedule-presets { gap: 8px; flex-wrap: nowrap; }
 .schedule-presets .btn { flex: 1; justify-content: center; }
 .schedule .warn-box { display: flex; gap: 10px; align-items: flex-start; }
 .schedule .warn-box svg { width: 20px; height: 20px; flex: none; }
 .schedule-hint.bad { color: var(--bad); }
-.schedule-head { flex-wrap: wrap; }
-.schedule-head h2 { flex: 1 1 100%; }
-.schedule-head .tag { order: -1; }
