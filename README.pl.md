@@ -33,7 +33,7 @@ nie wspomina, **a nie**, że aplikacja tego nie umie.
 |---|---|---|
 | **Gdzie działa** | 🌐 dowolna przeglądarka w domowej sieci (iPhone, Android, komputer); serwer działa na komputerze w domu | 📱 natywna aplikacja iOS i Android |
 | **Konto / chmura** | 🚫 brak, wszystkie dane zostają na Twoim komputerze | 👤 konto J.O.E. do rozszerzonego Cockpitu |
-| **Ekspresy** | tylko WiFi Connect V2; przetestowane na E8 (ED) | ✅ Smart Connect (Bluetooth) i WiFi Connect |
+| **Ekspresy** | ✅ Smart Connect (Bluetooth) i WiFi Connect | ✅ Smart Connect (Bluetooth) i WiFi Connect |
 | **Konfiguracja ekspresu, sklep, instrukcje i filmy** | ➖ zostają w J.O.E. (aktualizacji firmware modułu celowo nie ma) | ✅ |
 | **Ustawienia napoju** (moc, woda, temperatura, pianka) | ✅ z ilustracją napoju na żywo | ✅ |
 | **Ulubione / zapisane kawy** | ✅ | ✅ |

@@ -33,7 +33,7 @@ mention it, **not** that the app cannot do it.
 |---|---|---|
 | **Where it runs** | 🌐 any browser on the home network (iPhone, Android, computer); a computer at home runs the server | 📱 native iOS and Android app |
 | **Account / cloud** | 🚫 none, all data stays on your computer | 👤 J.O.E. account for the extended Cockpit |
-| **Machines** | WiFi Connect V2 only; tested on an E8 (ED) | ✅ Smart Connect (Bluetooth) and WiFi Connect |
+| **Machines** | ✅ Smart Connect (Bluetooth) and WiFi Connect | ✅ Smart Connect (Bluetooth) and WiFi Connect |
 | **Machine setup, e-store, manuals and videos** | ➖ left to J.O.E. (module firmware updates are deliberately left out) | ✅ |
 | **Drink settings** (strength, water, temperature, foam) | ✅ with a live drink illustration | ✅ |
 | **Favourites / saved coffees** | ✅ | ✅ |
